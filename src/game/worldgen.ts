@@ -166,31 +166,35 @@ export function sampleColumn(wx: number, wz: number, seed: number, coldMode = fa
 /* ---------------- Caves, ore veins, lava lakes ---------------- */
 export type GenOptions = { seed: number; oreBoost: boolean; coldMode?: boolean };
 
+/** caves sit low: the highest cave block is y 38 and never within 22 blocks of the surface */
+const CAVE_CEILING = 38;
+
 function caveAt(wx: number, y: number, wz: number, seed: number, height: number) {
-  // caves live deep: never within 18 blocks of the surface and never above y 52, thinning out towards the top
-  if (y > height - 18 || y > 52) return false;
-  const lift = Math.min(1, Math.max(0, (52 - y) / 30)); // 1 deep down, 0 near the ceiling
+  if (y > height - 22 || y > CAVE_CEILING) return false;
+  const lift = Math.min(1, Math.max(0.4, (CAVE_CEILING - y) / 26)); // 1 deep down, 0.4 right under the ceiling
   const region = noise2(wx * 0.006, wz * 0.006, seed + 1511);
 
   // winding "spaghetti" tunnels: where two noise fields are both near their midpoint, a thin
-  // tube is left, so tunnels are long, connected and walkable instead of isolated bubbles
+  // tube is left, so tunnels are long, connected and walkable instead of isolated bubbles.
+  // The band is narrow (0.04) so the tunnels stay small, about 2-3 blocks across.
   if (y > 5 && region > 0.3) {
     const a = noise3(wx * 0.028, y * 0.04, wz * 0.028, seed + 3001);
-    if (Math.abs(a - 0.5) < 0.05 * lift) {
+    if (Math.abs(a - 0.5) < 0.04 * lift) {
       const b = noise3(wx * 0.028 + 91, y * 0.04, wz * 0.028 - 53, seed + 3002);
-      if (Math.abs(b - 0.5) < 0.05 * lift) return true;
+      if (Math.abs(b - 0.5) < 0.04 * lift) return true;
     }
   }
 
-  if (region < 0.46) return false;
+  if (region < 0.5) return false;
 
+  // short worm pockets: a higher threshold than before, so they are rarer and smaller
   const worm = noise3(wx * 0.042, y * 0.075, wz * 0.042, seed + 77);
-  const threshold = 0.74 - (region - 0.46) * 0.12 + (1 - lift) * 0.1;
+  const threshold = 0.79 - (region - 0.5) * 0.1 + (1 - lift) * 0.06;
   if (worm > threshold) return true;
 
-  if (y < 30) {
+  if (y < 26) {
     const cavern = noise3(wx * 0.02, y * 0.045, wz * 0.02, seed + 909);
-    if (cavern > 0.8) return true;
+    if (cavern > 0.86) return true;
   }
   return false;
 }
@@ -411,7 +415,7 @@ function mouthOf(gx: number, gz: number, seed: number) {
   const px = gx * MOUTH_CELL + Math.floor(hash2(gx * 3.7, gz * 9.3, seed + 7002) * MOUTH_CELL);
   const pz = gz * MOUTH_CELL + Math.floor(hash2(gx * 8.1, gz * 2.9, seed + 7003) * MOUTH_CELL);
   const angle = hash2(gx * 6.1, gz * 4.3, seed + 7004) * Math.PI * 2;
-  const length = 30 + hash2(gx * 1.9, gz * 7.7, seed + 7005) * 16;
+  const length = 34 + hash2(gx * 1.9, gz * 7.7, seed + 7005) * 16;
   return { px, pz, angle, length };
 }
 
@@ -472,12 +476,12 @@ function buildEntranceCarve(cx: number, cz: number, seed: number, coldMode: bool
         const sx = m.px + dirX * t * 0.75;
         const sz = m.pz + dirZ * t * 0.75;
         const sy = Math.max(9, col.height + 1.5 - t * 0.8);
-        stamp(sx, sy, sz, Math.max(1.8, 2.8 - t * 0.02));
+        stamp(sx, sy, sz, Math.max(1.3, 2.0 - t * 0.02));
         endX = sx;
         endY = sy;
         endZ = sz;
       }
-      stamp(endX, endY + 1, endZ, 4.2); // chamber at the bottom
+      stamp(endX, endY + 1, endZ, 2.9); // small chamber at the bottom
     }
   }
   return carve;
@@ -503,6 +507,8 @@ function treeAt(wx: number, wz: number, seed: number, coldMode = false): TreeKin
     }
   }
 
+  // villages are cleared of trees, with a margin so no crown reaches into a lot
+  if (!coldMode && nearVillage(wx, wz, seed, VILLAGE_RADIUS + 6)) return null;
   const { height, biome } = sampleColumn(wx, wz, seed, coldMode);
   const kind = surfaceKind(biome, height);
   if (kind !== "grass" && kind !== "snow") return null;
@@ -605,7 +611,7 @@ function decorate(
     }
   }
 
-  decorateStructures(cx, cz, blocks, opts);
+  decorateStructures(cx, cz, blocks, heights, opts);
 
   /* Ground cover */
   for (let lz = 0; lz < CHUNK_SIZE; lz++) {
@@ -692,38 +698,402 @@ function decorate(
   }
 }
 
+/* ---------------- Villages ----------------
+ * One village candidate per 71 x 71 cell (5041 columns: about one per 5000 blocks). Everything comes from
+ * the seed alone, so a village that crosses a chunk border is built identically by every chunk it touches.
+ * Layout (+x east, +z south): a well on a cobble plaza in the middle, two gravel roads crossing it and up to
+ * eight lots: four close to the plaza and four at the ends of the north-south road. */
+export const VILLAGE_CELL = 71;
+export const VILLAGE_RADIUS = 26;
+const VILLAGE_MARGIN = 24;
+
+type BuildingKind = "house" | "bighouse" | "smith" | "library" | "farm" | "barn";
+
+export type VillageBuilding = {
+  kind: BuildingKind;
+  /** centre of the building */
+  x: number;
+  z: number;
+  /** which way the door faces: 0 north (-z), 1 east (+x), 2 south (+z), 3 west (-x) */
+  rot: number;
+  /** half sizes: hw across the door wall, hd along the depth */
+  hw: number;
+  hd: number;
+  /** floor height */
+  base: number;
+  roof: number;
+};
+
+export type Village = {
+  x: number;
+  z: number;
+  /** height of the plaza */
+  base: number;
+  biome: number;
+  buildings: VillageBuilding[];
+  /** places where a villager can stand: x, y (feet), z */
+  spots: [number, number, number][];
+};
+
+const VILLAGE_BIOMES = new Set<number>([Biome.PLAINS, Biome.MEADOW, Biome.SAVANNA, Biome.DESERT, Biome.FOREST, Biome.TAIGA, Biome.SNOWY]);
+
+/** lot centres relative to the village centre, and which way their doors face (towards the nearer road) */
+const VILLAGE_SLOTS: [number, number, number][] = [
+  [-10, -8, 2],
+  [10, -8, 2],
+  [-10, 8, 0],
+  [10, 8, 0],
+  [-8, -19, 1],
+  [8, -19, 3],
+  [-8, 19, 1],
+  [8, 19, 3],
+];
+const INNER_KINDS: BuildingKind[] = ["house", "house", "bighouse", "library", "smith", "farm", "barn"];
+const OUTER_KINDS: BuildingKind[] = ["house", "farm", "barn", "house", "smith"];
+const KIND_SIZE: Record<BuildingKind, [number, number]> = {
+  house: [2, 2],
+  bighouse: [3, 3],
+  smith: [3, 2],
+  library: [2, 3],
+  farm: [3, 3],
+  barn: [3, 3],
+};
+
+/** local (u across, d along the depth) to a world offset; the door sits at d = -hd */
+function mapUV(rot: number, u: number, d: number): [number, number] {
+  return rot === 0 ? [u, d] : rot === 1 ? [-d, u] : rot === 2 ? [-u, -d] : [d, -u];
+}
+
+type VillageStyle = { wall: number; frame: number; floor: number; roofs: number[]; yard: number };
+function villageStyle(biome: number): VillageStyle {
+  if (biome === Biome.DESERT) return { wall: B.SANDSTONE, frame: B.TERRACOTTA, floor: B.SANDSTONE, roofs: [B.TERRACOTTA, B.SANDSTONE], yard: B.SAND };
+  if (biome === Biome.TAIGA) return { wall: B.SPRUCE_PLANKS, frame: B.SPRUCE_LOG, floor: B.SPRUCE_PLANKS, roofs: [B.COBBLE, B.SPRUCE_PLANKS], yard: B.GRASS };
+  if (biome === Biome.SNOWY) return { wall: B.SPRUCE_PLANKS, frame: B.SPRUCE_LOG, floor: B.SPRUCE_PLANKS, roofs: [B.COBBLE, B.SPRUCE_PLANKS, B.SNOW], yard: B.SNOW_GRASS };
+  if (biome === Biome.SAVANNA) return { wall: B.PLANKS, frame: B.ACACIA_LOG, floor: B.PLANKS, roofs: [B.TERRACOTTA, B.SPRUCE_PLANKS], yard: B.GRASS };
+  return { wall: B.PLANKS, frame: B.LOG, floor: B.PLANKS, roofs: [B.SPRUCE_PLANKS, B.COBBLE, B.BRICKS], yard: B.GRASS };
+}
+
+const villageCache = new Map<string, Village | null>();
+
+function layoutVillage(px: number, pz: number, baseHeight: number, biome: number, seed: number): Village {
+  const style = villageStyle(biome);
+  const buildings: VillageBuilding[] = [];
+  const spots: [number, number, number][] = [
+    [px + 3, baseHeight + 1.02, pz + 3],
+    [px - 3, baseHeight + 1.02, pz - 3],
+    [px + 3, baseHeight + 1.02, pz - 3],
+    [px - 3, baseHeight + 1.02, pz + 3],
+  ];
+  VILLAGE_SLOTS.forEach(([dx, dz, rot], i) => {
+    const r = hash2(px * 0.37 + i * 5.1, pz * 0.53 + i * 2.3, seed + 11100 + i);
+    if (i >= 4 && hash2(px * 0.91 + i * 1.7, pz * 0.43 - i * 3.9, seed + 11200 + i) < 0.22) return; // some outer lots stay empty
+    const pool = i < 4 ? INNER_KINDS : OUTER_KINDS;
+    let kind = pool[Math.floor(r * pool.length)];
+    if (i === 0) kind = "house";
+    if (i === 1) kind = r < 0.5 ? "bighouse" : "house";
+    const [hw, hd] = KIND_SIZE[kind];
+    const x = px + dx;
+    const z = pz + dz;
+    const base = Math.max(baseHeight - 4, Math.min(baseHeight + 4, sampleColumn(x, z, seed).height));
+    const roof = style.roofs[Math.floor(hash2(x * 0.71, z * 0.29, seed + 11300) * style.roofs.length)];
+    buildings.push({ kind, x, z, rot, hw, hd, base, roof });
+    const [ox, oz] = mapUV(rot, 0, -hd - 1);
+    spots.push([x + ox + 0.5, base + 1.02, z + oz + 0.5]);
+  });
+  return { x: px, z: pz, base: baseHeight, biome, buildings, spots };
+}
+
+/** the village of a 71 x 71 cell, or null when its terrain is no good (water, mountains, steep slopes) */
+export function villageOf(gx: number, gz: number, seed: number): Village | null {
+  const key = `${seed}|${gx}|${gz}`;
+  const cached = villageCache.get(key);
+  if (cached !== undefined) return cached;
+
+  let found: Village | null = null;
+  for (let attempt = 0; attempt < 14 && !found; attempt++) {
+    const span = VILLAGE_CELL - 2 * VILLAGE_MARGIN;
+    const px = gx * VILLAGE_CELL + VILLAGE_MARGIN + Math.floor(hash2(gx * 3.1 + attempt * 11.7, gz * 5.3 + attempt * 3.3, seed + 11001) * span);
+    const pz = gz * VILLAGE_CELL + VILLAGE_MARGIN + Math.floor(hash2(gx * 7.7 + attempt * 2.9, gz * 1.3 + attempt * 13.1, seed + 11002) * span);
+    const centre = sampleColumn(px, pz, seed);
+    if (!VILLAGE_BIOMES.has(centre.biome) || centre.height <= SEA_LEVEL + 2 || centre.height > SEA_LEVEL + 26) continue;
+    let lo = centre.height;
+    let hi = centre.height;
+    let ok = true;
+    for (let i = 0; i < 8 && ok; i++) {
+      const a = (i * Math.PI) / 4;
+      const s = sampleColumn(Math.round(px + Math.cos(a) * 16), Math.round(pz + Math.sin(a) * 16), seed);
+      if (s.height <= SEA_LEVEL + 1 || s.biome === Biome.OCEAN || s.biome === Biome.BEACH || s.biome === Biome.MOUNTAINS) ok = false;
+      lo = Math.min(lo, s.height);
+      hi = Math.max(hi, s.height);
+    }
+    if (!ok || hi - lo > 10) continue;
+    found = layoutVillage(px, pz, centre.height, centre.biome, seed);
+  }
+  if (villageCache.size > 2048) villageCache.clear();
+  villageCache.set(key, found);
+  return found;
+}
+
+/** every village whose centre lies within `radius` of a point */
+export function villagesNear(wx: number, wz: number, radius: number, seed: number): Village[] {
+  const out: Village[] = [];
+  for (let gz = Math.floor((wz - radius) / VILLAGE_CELL); gz <= Math.floor((wz + radius) / VILLAGE_CELL); gz++) {
+    for (let gx = Math.floor((wx - radius) / VILLAGE_CELL); gx <= Math.floor((wx + radius) / VILLAGE_CELL); gx++) {
+      const v = villageOf(gx, gz, seed);
+      if (v && Math.hypot(v.x - wx, v.z - wz) <= radius) out.push(v);
+    }
+  }
+  return out;
+}
+
+function nearVillage(wx: number, wz: number, seed: number, radius: number) {
+  return villagesNear(wx, wz, radius, seed).length > 0;
+}
+
+function buildVillage(v: Village, cx: number, cz: number, blocks: Uint8Array, heights: Uint16Array, seed: number) {
+  const x0c = cx * CHUNK_SIZE;
+  const z0c = cz * CHUNK_SIZE;
+  const inChunk = (wx: number, wz: number) => wx >= x0c && wz >= z0c && wx < x0c + CHUNK_SIZE && wz < z0c + CHUNK_SIZE;
+  const put = (wx: number, y: number, wz: number, id: number) => {
+    if (inChunk(wx, wz)) setIn(blocks, wx - x0c, y, wz - z0c, id);
+  };
+  const groundAt = (wx: number, wz: number) => heights[wx - x0c + (wz - z0c) * CHUNK_SIZE];
+  const style = villageStyle(v.biome);
+  const under = style.yard === B.SAND ? B.SANDSTONE : B.DIRT;
+  const rnd = (a: number, b: number, c: number) => hash3(a, b, c, seed + 11400);
+
+  /** flatten a rectangle to `base`: fill below with earth, clear everything above, lay `top` */
+  const level = (xa: number, za: number, xb: number, zb: number, base: number, top: number | ((wx: number, wz: number) => number)) => {
+    for (let wz = za; wz <= zb; wz++) {
+      for (let wx = xa; wx <= xb; wx++) {
+        if (!inChunk(wx, wz)) continue;
+        const g = groundAt(wx, wz);
+        for (let y = g + 1; y < base; y++) put(wx, y, wz, under);
+        for (let y = base + 1; y <= Math.max(g, base + 9); y++) put(wx, y, wz, 0);
+        put(wx, base, wz, typeof top === "number" ? top : top(wx, wz));
+      }
+    }
+  };
+
+  /* plaza and well */
+  level(v.x - 4, v.z - 4, v.x + 4, v.z + 4, v.base, (wx, wz) => (rnd(wx, 0, wz) < 0.3 ? B.GRAVEL : B.COBBLE));
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const wx = v.x + dx;
+      const wz = v.z + dz;
+      put(wx, v.base + 4, wz, style.roofs[0]);
+      if (dx === 0 && dz === 0) {
+        put(wx, v.base, wz, B.WATER);
+        put(wx, v.base - 1, wz, B.WATER);
+        continue;
+      }
+      put(wx, v.base + 1, wz, rnd(wx, 1, wz) < 0.3 ? B.MOSSY : B.COBBLE);
+      if (Math.abs(dx) === 1 && Math.abs(dz) === 1) {
+        put(wx, v.base + 2, wz, style.frame);
+        put(wx, v.base + 3, wz, style.frame);
+      }
+    }
+  }
+
+  /* lamp posts around the plaza */
+  const lamp = (wx: number, wz: number, y: number) => {
+    for (let i = 1; i <= 3; i++) put(wx, y + i, wz, style.frame);
+    put(wx, y + 4, wz, B.TORCH);
+  };
+  lamp(v.x - 4, v.z - 4, v.base);
+  lamp(v.x + 4, v.z - 4, v.base);
+  lamp(v.x - 4, v.z + 4, v.base);
+  lamp(v.x + 4, v.z + 4, v.base);
+
+  /* gravel roads follow the terrain */
+  const road = (wx: number, wz: number) => {
+    if (!inChunk(wx, wz)) return;
+    const g = groundAt(wx, wz);
+    if (g <= SEA_LEVEL) return;
+    put(wx, g, wz, rnd(wx, 2, wz) < 0.25 ? B.COBBLE : B.GRAVEL);
+    put(wx, g + 1, wz, 0);
+    put(wx, g + 2, wz, 0);
+  };
+  for (let d = 5; d <= 24; d++) {
+    for (let w = -1; w <= 1; w++) {
+      road(v.x + d, v.z + w);
+      road(v.x - d, v.z + w);
+      road(v.x + w, v.z + d);
+      road(v.x + w, v.z - d);
+    }
+  }
+
+  /* buildings */
+  const at = (b: VillageBuilding, u: number, y: number, d: number, id: number) => {
+    const [ox, oz] = mapUV(b.rot, u, d);
+    put(b.x + ox, b.base + y, b.z + oz, id);
+  };
+
+  const shell = (b: VillageBuilding, wall: number, frame: number, wideDoor: boolean) => {
+    const { hw, hd } = b;
+    for (let d = -hd; d <= hd; d++) {
+      for (let u = -hw; u <= hw; u++) {
+        at(b, u, 0, d, style.floor);
+        const edgeU = Math.abs(u) === hw;
+        const edgeD = Math.abs(d) === hd;
+        if (!edgeU && !edgeD) continue;
+        const corner = edgeU && edgeD;
+        for (let y = 1; y <= 3; y++) {
+          let id = corner ? frame : wall;
+          if (d === -hd && (wideDoor ? Math.abs(u) <= 1 : u === 0) && y <= 2) id = 0;
+          else if (!corner && y === 2 && ((edgeU && d === 0) || (d === hd && u === 0))) id = B.GLASS;
+          at(b, u, y, d, id);
+        }
+      }
+    }
+    // solid stepped gable roof with a one block overhang
+    for (let k = 0; k <= hw + 1; k++) {
+      for (let d = -hd - 1; d <= hd + 1; d++) {
+        for (let u = -(hw + 1 - k); u <= hw + 1 - k; u++) at(b, u, 4 + k, d, b.roof);
+      }
+    }
+  };
+
+  for (const b of v.buildings) {
+    const ex = b.rot % 2 === 0 ? b.hw : b.hd;
+    const ez = b.rot % 2 === 0 ? b.hd : b.hw;
+    // the lot may be in another chunk while its path still crosses this one
+    const lotHere = !(b.x + ex + 1 < x0c || b.x - ex - 1 >= x0c + CHUNK_SIZE || b.z + ez + 1 < z0c || b.z - ez - 1 >= z0c + CHUNK_SIZE);
+    if (lotHere) {
+      level(b.x - ex - 1, b.z - ez - 1, b.x + ex + 1, b.z + ez + 1, b.base, style.yard);
+      const { hw, hd } = b;
+      if (b.kind === "farm") {
+        for (let d = -hd; d <= hd; d++) {
+          for (let u = -hw; u <= hw; u++) {
+            const edge = Math.abs(u) === hw || Math.abs(d) === hd;
+            if (edge) {
+              at(b, u, 0, d, style.floor);
+              if (Math.abs(u) === hw && Math.abs(d) === hd) {
+                at(b, u, 1, d, style.frame);
+                at(b, u, 2, d, B.TORCH);
+              }
+            } else if (u === 0) {
+              at(b, u, 0, d, B.WATER);
+            } else {
+              at(b, u, 0, d, B.DIRT);
+              const r = rnd(b.x + u, d, b.z + 7);
+              at(b, u, 1, d, r < 0.35 ? B.MELON : r < 0.62 ? B.PUMPKIN : r < 0.75 ? B.TALL_GRASS : 0);
+            }
+          }
+        }
+      } else if (b.kind === "house") {
+        shell(b, style.wall, style.frame, false);
+        at(b, 1, 1, 1, B.BED);
+        at(b, -1, 1, 1, B.CRAFTING);
+        at(b, -1, 1, -1, B.TORCH);
+        if (rnd(b.x, 3, b.z) < 0.6) at(b, 1, 1, -1, B.CHEST);
+      } else if (b.kind === "bighouse") {
+        shell(b, style.wall, style.frame, false);
+        for (let d = -1; d <= 1; d++) for (let u = -1; u <= 1; u++) at(b, u, 0, d, B.WOOL_RED);
+        at(b, 2, 1, 2, B.BED);
+        at(b, -2, 1, 2, B.BED);
+        at(b, 0, 1, 2, B.CRAFTING);
+        for (let y = 1; y <= 2; y++) {
+          at(b, -2, y, 0, B.BOOKSHELF);
+          at(b, -2, y, -1, B.BOOKSHELF);
+        }
+        at(b, 2, 1, -1, B.CHEST);
+        at(b, -2, 1, -2, B.TORCH);
+        at(b, 2, 1, -2, B.TORCH);
+      } else if (b.kind === "library") {
+        shell(b, style.wall, style.frame, false);
+        for (let d = 0; d <= 2; d++) {
+          for (let y = 1; y <= 2; y++) {
+            at(b, -1, y, d, B.BOOKSHELF);
+            at(b, 1, y, d, B.BOOKSHELF);
+          }
+        }
+        at(b, 0, 1, 2, B.CRAFTING);
+        at(b, -1, 1, -2, B.TORCH);
+        at(b, 1, 1, -2, B.TORCH);
+      } else if (b.kind === "smith") {
+        shell(b, B.COBBLE, style.frame, false);
+        at(b, -2, 1, 1, B.FURNACE);
+        at(b, -1, 1, 1, B.FURNACE);
+        at(b, 0, 1, 1, B.CRAFTING);
+        at(b, 1, 1, 1, B.IRON_BLOCK);
+        at(b, 2, 1, 1, B.CHEST);
+        at(b, -2, 1, -1, B.TORCH);
+        at(b, 2, 1, -1, B.TORCH);
+      } else {
+        // barn: dark walls, a wide door and hay bales
+        shell(b, B.SPRUCE_PLANKS, B.SPRUCE_LOG, true);
+        for (const [u, d, h] of [[-2, 2, 2], [-1, 2, 1], [-2, 1, 1], [2, 2, 2], [1, 2, 1], [2, 1, 1]] as const) {
+          for (let y = 1; y <= h; y++) at(b, u, y, d, B.HAY);
+        }
+        at(b, -2, 1, -2, B.CHEST);
+        at(b, 2, 1, -2, B.TORCH);
+      }
+    }
+
+    // a gravel path from the door to the road
+    const dist = b.rot % 2 === 0 ? Math.abs(b.z - v.z) : Math.abs(b.x - v.x);
+    for (let t = 1; t <= dist - b.hd - 1; t++) {
+      const [ox, oz] = mapUV(b.rot, 0, -b.hd - t);
+      const wx = b.x + ox;
+      const wz = b.z + oz;
+      if (!inChunk(wx, wz)) continue;
+      if (t === 1) {
+        put(wx, b.base, wz, B.GRAVEL);
+      } else {
+        const g = groundAt(wx, wz);
+        if (g <= SEA_LEVEL) continue;
+        put(wx, g, wz, B.GRAVEL);
+        put(wx, g + 1, wz, 0);
+      }
+    }
+  }
+}
+
 /* ---------------- Ruins & wells ----------------
- * One candidate site per 48x48 region, found from the seed alone, so a structure that
- * crosses a chunk border is built identically by both chunks. */
-const REGION = 48;
+ * One candidate site per 71 x 71 region (about one per 5000 blocks), found from the seed alone, so a
+ * structure that crosses a chunk border is built identically by both chunks. */
+const REGION = 71;
 
 function setIn(blocks: Uint8Array, lx: number, y: number, lz: number, id: number) {
   if (lx < 0 || lz < 0 || lx >= CHUNK_SIZE || lz >= CHUNK_SIZE || y < 1 || y >= GEN_HEIGHT) return;
   blocks[blockIndex(lx, y, lz)] = id;
 }
 
-function decorateStructures(cx: number, cz: number, blocks: Uint8Array, opts: GenOptions) {
+function decorateStructures(cx: number, cz: number, blocks: Uint8Array, heights: Uint16Array, opts: GenOptions) {
   const { seed, coldMode } = opts;
   if (coldMode) return;
-  const minX = cx * CHUNK_SIZE - 6;
-  const maxX = cx * CHUNK_SIZE + CHUNK_SIZE + 6;
-  const minZ = cz * CHUNK_SIZE - 6;
-  const maxZ = cz * CHUNK_SIZE + CHUNK_SIZE + 6;
+  const x0 = cx * CHUNK_SIZE;
+  const z0 = cz * CHUNK_SIZE;
+
+  for (let gz = Math.floor((z0 - VILLAGE_RADIUS) / VILLAGE_CELL); gz <= Math.floor((z0 + CHUNK_SIZE + VILLAGE_RADIUS) / VILLAGE_CELL); gz++) {
+    for (let gx = Math.floor((x0 - VILLAGE_RADIUS) / VILLAGE_CELL); gx <= Math.floor((x0 + CHUNK_SIZE + VILLAGE_RADIUS) / VILLAGE_CELL); gx++) {
+      const v = villageOf(gx, gz, seed);
+      if (!v) continue;
+      if (v.x + VILLAGE_RADIUS < x0 || v.x - VILLAGE_RADIUS >= x0 + CHUNK_SIZE || v.z + VILLAGE_RADIUS < z0 || v.z - VILLAGE_RADIUS >= z0 + CHUNK_SIZE) continue;
+      buildVillage(v, cx, cz, blocks, heights, seed);
+    }
+  }
+
+  const minX = x0 - 6;
+  const maxX = x0 + CHUNK_SIZE + 6;
+  const minZ = z0 - 6;
+  const maxZ = z0 + CHUNK_SIZE + 6;
 
   for (let gz = Math.floor(minZ / REGION); gz <= Math.floor(maxZ / REGION); gz++) {
     for (let gx = Math.floor(minX / REGION); gx <= Math.floor(maxX / REGION); gx++) {
-      if (hash2(gx * 13.1, gz * 7.7, seed + 9001) < 0.5) continue;
       const sx = gx * REGION + 8 + Math.floor(hash2(gx * 3.3, gz * 9.1, seed + 9002) * (REGION - 16));
       const sz = gz * REGION + 8 + Math.floor(hash2(gx * 5.9, gz * 2.7, seed + 9003) * (REGION - 16));
       if (sx < minX || sx > maxX || sz < minZ || sz > maxZ) continue;
 
       const { height, biome } = sampleColumn(sx, sz, seed);
       if (height <= SEA_LEVEL + 2 || biome === Biome.OCEAN || biome === Biome.BEACH || biome === Biome.SNOWY || biome === Biome.MOUNTAINS) continue;
+      if (nearVillage(sx, sz, seed, VILLAGE_RADIUS + 8)) continue;
 
       const well = hash2(gx * 1.7, gz * 8.3, seed + 9004) < (biome === Biome.DESERT ? 0.6 : 0.3);
       const base = height;
-      const x0 = sx - 2;
-      const z0 = sz - 2;
+      const rx0 = sx - 2;
+      const rz0 = sz - 2;
       const rough = (x: number, y: number, z: number) => {
         const r = hash3(x, y, z, seed + 9005);
         return r < 0.3 ? B.MOSSY : r < 0.65 ? B.STONE_BRICKS : B.COBBLE;
@@ -732,8 +1102,8 @@ function decorateStructures(cx: number, cz: number, blocks: Uint8Array, opts: Ge
       // level the site: foundation under low ground, clear anything above the floor
       for (let dz = 0; dz < 5; dz++) {
         for (let dx = 0; dx < 5; dx++) {
-          const wx = x0 + dx;
-          const wz = z0 + dz;
+          const wx = rx0 + dx;
+          const wz = rz0 + dz;
           const ground = sampleColumn(wx, wz, seed).height;
           for (let y = ground + 1; y < base; y++) setIn(blocks, wx - cx * CHUNK_SIZE, y, wz - cz * CHUNK_SIZE, B.COBBLE);
           for (let y = base + 1; y <= base + 7; y++) setIn(blocks, wx - cx * CHUNK_SIZE, y, wz - cz * CHUNK_SIZE, 0);
@@ -743,8 +1113,8 @@ function decorateStructures(cx: number, cz: number, blocks: Uint8Array, opts: Ge
 
       for (let dz = 0; dz < 5; dz++) {
         for (let dx = 0; dx < 5; dx++) {
-          const wx = x0 + dx;
-          const wz = z0 + dz;
+          const wx = rx0 + dx;
+          const wz = rz0 + dz;
           const lx = wx - cx * CHUNK_SIZE;
           const lz = wz - cz * CHUNK_SIZE;
           const edge = dx === 0 || dz === 0 || dx === 4 || dz === 4;

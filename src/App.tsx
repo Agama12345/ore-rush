@@ -336,6 +336,7 @@ export default function App() {
   const onPlaceHold = useCallback((held: boolean) => gameRef.current?.setPlaceHeld(held), []);
   const onSelectSlot = useCallback((index: number) => gameRef.current?.selectSlot(index), []);
   const onPause = useCallback(() => gameRef.current?.pause(), []);
+  const onSneak = useCallback((on: boolean) => gameRef.current?.setSneak(on), []);
   const onToggleFly = useCallback(() => gameRef.current?.toggleFly(), []);
   const onSlotClick = useCallback((area: SlotArea, index: number, button: "left" | "right" | "shift") => gameRef.current?.clickSlot(area, index, button), []);
   const onFill = useCallback((recipeId: string) => gameRef.current?.fillRecipe(recipeId), []);
@@ -440,6 +441,7 @@ export default function App() {
           onPlace={onPlace}
           onPlaceHold={onPlaceHold}
           onToggleFly={onToggleFly}
+          onSneak={onSneak}
         />
       )}
 

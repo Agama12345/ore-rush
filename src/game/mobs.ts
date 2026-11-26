@@ -9,6 +9,10 @@ import * as THREE from "three";
  * - Zombie: Steve shirt and pants, reaching arms, animated breathing
  * - Skeleton: bony skull, ribs, legs, holding a bow!
  * - Creeper: mottled camouflage green texture, 4 walking feet, swells up before exploding!
+ * - Villager: long robe, big nose, unibrow, crossed arms (lives in villages)
+ *
+ * Every tile is painted on an 8x8 logical grid (the pixel art) but stored at 16x16, then a grain and
+ * bevel pass breaks up the flat colour so the skins look fur, wool, cloth and skin instead of plastic.
  */
 
 export const MOB = {
@@ -20,6 +24,7 @@ export const MOB = {
   SKELETON: 5,
   CREEPER: 6,
   SPIDER: 7,
+  VILLAGER: 8,
 } as const;
 
 export type MobModel = {
@@ -30,6 +35,8 @@ export type MobModel = {
   arms: THREE.Object3D[];
   wings: THREE.Object3D[];
   woolMesh?: THREE.Mesh;
+  /** hangs from the rump and swishes while the animal lives (pig, cow, sheep, chicken) */
+  tail?: THREE.Object3D;
   material: THREE.MeshBasicMaterial;
   height: number;
   width: number;
@@ -37,7 +44,9 @@ export type MobModel = {
 };
 
 /* ---------------- Atlas Generation ---------------- */
-const TILE = 8;
+const LOGICAL = 8; // pixel art grid of a tile
+const TILE = 16; // stored resolution of a tile
+const PXS = TILE / LOGICAL;
 const COLS = 8;
 const SIZE = TILE * COLS;
 
@@ -75,6 +84,15 @@ const enum Tile {
   SpiderFur,
   SpiderFace,
   SpiderLeg,
+  VillagerSkin,
+  VillagerFace,
+  VillagerNose,
+  VillagerRobe,
+  VillagerSash,
+  Wood,
+  Ear,
+  Tuft,
+  Rib,
 }
 
 type Rng = () => number;
@@ -101,18 +119,41 @@ function paint(
   const oy = Math.floor(tile / COLS) * TILE;
   const r = rng(1000 + tile * 97);
   const px = (x: number, y: number, c: string) => {
-    if (x < 0 || y < 0 || x >= TILE || y >= TILE) return;
+    if (x < 0 || y < 0 || x >= LOGICAL || y >= LOGICAL) return;
     ctx.fillStyle = c;
-    ctx.fillRect(ox + x, oy + y, 1, 1);
+    ctx.fillRect(ox + x * PXS, oy + y * PXS, PXS, PXS);
   };
+  // the base colour is noisy at the full stored resolution, so fur and cloth get a fine grain
   const fill = (palette: string[]) => {
     for (let y = 0; y < TILE; y++) {
       for (let x = 0; x < TILE; x++) {
-        px(x, y, palette[Math.floor(r() * palette.length)]);
+        ctx.fillStyle = palette[Math.floor(r() * palette.length)];
+        ctx.fillRect(ox + x, oy + y, 1, 1);
       }
     }
   };
   fn(px, fill, r);
+  grade(ctx, ox, oy, tile);
+}
+
+/** grain + a soft bevel: lighter top-left edge, darker bottom-right edge, so faces read as separate parts */
+function grade(ctx: CanvasRenderingContext2D, ox: number, oy: number, tile: number) {
+  const img = ctx.getImageData(ox, oy, TILE, TILE);
+  const d = img.data;
+  const g = rng(7000 + tile * 131);
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const i = (y * TILE + x) * 4;
+      let k = 0.95 + g() * 0.1;
+      if (y === 0 || x === 0) k *= 1.05;
+      else if (y === TILE - 1 || x === TILE - 1) k *= 0.88;
+      else if (y >= TILE - 3) k *= 0.96;
+      d[i] = Math.min(255, d[i] * k);
+      d[i + 1] = Math.min(255, d[i + 1] * k);
+      d[i + 2] = Math.min(255, d[i + 2] * k);
+    }
+  }
+  ctx.putImageData(img, ox, oy);
 }
 
 function eyes(
@@ -132,7 +173,7 @@ function buildAtlas(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = SIZE;
   canvas.height = SIZE;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.imageSmoothingEnabled = false;
 
   const pink = ["#efa2a6", "#f2abae", "#e8979c", "#f0a6aa"];
@@ -306,6 +347,46 @@ function buildAtlas(): THREE.CanvasTexture {
     for (let i = 0; i < 3; i++) px(Math.floor(r() * 8), Math.floor(r() * 8), "#4a3d35");
   });
 
+  // Villager
+  paint(ctx, Tile.VillagerSkin, (_px, fill) => fill(["#c8987a", "#c08f71", "#cfa085"]));
+  paint(ctx, Tile.VillagerFace, (px, fill) => {
+    fill(["#c8987a", "#c08f71", "#cfa085"]);
+    for (let x = 1; x < 7; x++) px(x, 2, "#3b2a1d"); // one long eyebrow
+    px(1, 3, "#ffffff");
+    px(2, 3, "#2f7d3a");
+    px(5, 3, "#2f7d3a");
+    px(6, 3, "#ffffff");
+    px(3, 6, "#a8745a");
+    px(4, 6, "#a8745a");
+  });
+  paint(ctx, Tile.VillagerNose, (_px, fill) => fill(["#b9825f", "#b07a59", "#c28a68"]));
+  paint(ctx, Tile.VillagerRobe, (px, fill, r) => {
+    fill(["#6f4d31", "#684829", "#76532f"]);
+    for (let y = 0; y < 8; y++) px(3, y, "#8a6540");
+    for (let y = 0; y < 8; y++) px(4, y, "#8a6540");
+    for (let i = 0; i < 4; i++) px(Math.floor(r() * 8), Math.floor(r() * 8), "#543820");
+  });
+  paint(ctx, Tile.VillagerSash, (px, fill) => {
+    fill(["#6f4d31", "#684829"]);
+    for (let x = 0; x < 8; x++) {
+      px(x, 3, "#3f5f2a");
+      px(x, 4, "#4a6f32");
+    }
+  });
+
+  // props and small details
+  paint(ctx, Tile.Wood, (_px, fill) => fill(["#7a5232", "#6d482b", "#86593a"]));
+  paint(ctx, Tile.Ear, (px, fill) => {
+    fill(["#d9a1a5", "#cf969b"]);
+    px(3, 3, "#b27a80");
+    px(4, 3, "#b27a80");
+  });
+  paint(ctx, Tile.Tuft, (_px, fill) => fill(["#2b2016", "#241a11", "#33261a"]));
+  paint(ctx, Tile.Rib, (px, fill) => {
+    fill(["#c4c4bc", "#b6b6ae"]);
+    for (let x = 0; x < 8; x++) px(x, 3, "#7e7e78");
+  });
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
@@ -383,6 +464,7 @@ export function createMobModel(kind: number): MobModel {
   const arms: THREE.Object3D[] = [];
   const wings: THREE.Object3D[] = [];
   let woolMesh: THREE.Mesh | undefined;
+  let tail: THREE.Object3D | undefined;
   let head: THREE.Object3D;
   let height = 1.0;
   let width = 0.9;
@@ -419,6 +501,9 @@ export function createMobModel(kind: number): MobModel {
       body.add(leg);
       legs.push(leg);
     });
+    tail = limb(0, 0.8, -0.5, 0.06, 0.14, 0.06, { all: Tile.PigHoof }, material);
+    tail.rotation.x = 0.7;
+    body.add(tail);
     height = 0.95;
     width = 0.8;
   } else if (kind === MOB.COW) {
@@ -452,6 +537,17 @@ export function createMobModel(kind: number): MobModel {
       body.add(leg);
       legs.push(leg);
     });
+    for (const side of [-1, 1]) {
+      const ear = box(0.16, 0.06, 0.1, { all: Tile.CowHide }, material);
+      ear.position.set(side * 0.36, 0.2, 0.1);
+      ear.rotation.z = side * -0.25;
+      headPivot.add(ear);
+    }
+    tail = limb(0, 1.3, -0.58, 0.06, 0.6, 0.06, { all: Tile.CowHide }, material);
+    const tuft = box(0.11, 0.16, 0.11, { all: Tile.Tuft }, material);
+    tuft.position.y = -0.64;
+    tail.add(tuft);
+    body.add(tail);
     height = 1.45;
     width = 0.95;
   } else if (kind === MOB.SHEEP) {
@@ -486,6 +582,14 @@ export function createMobModel(kind: number): MobModel {
       body.add(leg);
       legs.push(leg);
     });
+    for (const side of [-1, 1]) {
+      const ear = box(0.12, 0.06, 0.16, { all: Tile.SheepSkin }, material);
+      ear.position.set(side * 0.27, 0.14, 0.1);
+      ear.rotation.z = side * -0.3;
+      headPivot.add(ear);
+    }
+    tail = limb(0, 1.12, -0.56, 0.16, 0.18, 0.12, { all: Tile.Wool }, material);
+    body.add(tail);
     height = 1.3;
     width = 0.9;
   } else if (kind === MOB.CHICKEN) {
@@ -520,6 +624,12 @@ export function createMobModel(kind: number): MobModel {
       body.add(leg);
       legs.push(leg);
     });
+    const comb = box(0.05, 0.07, 0.1, { all: Tile.Wattle }, material);
+    comb.position.set(0, 0.33, 0.05);
+    headPivot.add(comb);
+    tail = limb(0, 0.56, -0.24, 0.12, 0.18, 0.05, { all: Tile.Feather }, material);
+    tail.rotation.x = 0.5;
+    body.add(tail);
     height = 0.75;
     width = 0.5;
   } else if (kind === MOB.SKELETON) {
@@ -536,11 +646,28 @@ export function createMobModel(kind: number): MobModel {
     body.add(headPivot);
     head = headPivot;
 
+    for (const ribY of [1.3, 1.16, 1.02]) {
+      const rib = box(0.52, 0.06, 0.28, { all: Tile.Rib }, material);
+      rib.position.set(0, ribY, 0);
+      body.add(rib);
+    }
+    const spine = box(0.1, 0.68, 0.06, { all: Tile.Bone }, material);
+    spine.position.set(0, 1.08, -0.14);
+    body.add(spine);
+
     [-0.34, 0.34].forEach((x) => {
       const arm = limb(x, 1.38, 0, 0.16, 0.68, 0.16, { all: Tile.Bone }, material);
       arm.rotation.x = -Math.PI / 2 + 0.1;
       body.add(arm);
       arms.push(arm);
+      if (x > 0) {
+        // the bow it is holding: a wooden stave and a taut string, upright in the hand
+        const bow = box(0.04, 0.06, 0.74, { all: Tile.Wood }, material);
+        bow.position.set(0, -0.7, 0);
+        const bowString = box(0.015, 0.02, 0.64, { all: Tile.Bone }, material);
+        bowString.position.set(0, -0.64, 0);
+        arm.add(bow, bowString);
+      }
     });
 
     [-0.12, 0.12].forEach((x) => {
@@ -604,6 +731,38 @@ export function createMobModel(kind: number): MobModel {
     });
     height = 1.7;
     width = 0.6;
+  } else if (kind === MOB.VILLAGER) {
+    const torso = box(0.52, 0.8, 0.32, { all: Tile.VillagerRobe, front: Tile.VillagerSash }, material);
+    torso.position.set(0, 1.05, 0);
+    const skirt = box(0.58, 0.52, 0.38, { all: Tile.VillagerRobe }, material);
+    skirt.position.set(0, 0.62, 0);
+    body.add(torso, skirt);
+
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, 1.45, 0);
+    const skull = box(0.5, 0.58, 0.5, { all: Tile.VillagerSkin, front: Tile.VillagerFace }, material);
+    skull.position.y = 0.29;
+    const nose = box(0.12, 0.22, 0.14, { all: Tile.VillagerNose }, material);
+    nose.position.set(0, 0.2, 0.31);
+    headPivot.add(skull, nose);
+    body.add(headPivot);
+    head = headPivot;
+
+    // crossed arms in front of the chest
+    const folded = box(0.68, 0.24, 0.24, { all: Tile.VillagerRobe }, material);
+    folded.position.set(0, 1.02, 0.22);
+    folded.rotation.x = -0.3;
+    const hands = box(0.28, 0.14, 0.12, { all: Tile.VillagerSkin }, material);
+    hands.position.set(0, 1.0, 0.36);
+    body.add(folded, hands);
+
+    [-0.14, 0.14].forEach((x) => {
+      const leg = limb(x, 0.4, 0, 0.22, 0.4, 0.24, { all: Tile.VillagerRobe, bottom: Tile.Shoe }, material);
+      body.add(leg);
+      legs.push(leg);
+    });
+    height = 1.95;
+    width = 0.6;
   } else {
     // Zombie
     const torso = box(0.5, 0.72, 0.26, { all: Tile.Shirt }, material);
@@ -634,5 +793,5 @@ export function createMobModel(kind: number): MobModel {
     width = 0.6;
   }
 
-  return { root, body, head, legs, arms, wings, woolMesh, material, height, width, setSheared };
+  return { root, body, head, legs, arms, wings, woolMesh, tail, material, height, width, setSheared };
 }
