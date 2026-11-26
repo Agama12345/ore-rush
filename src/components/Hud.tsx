@@ -19,6 +19,7 @@ type Props = {
   onJump: () => void;
   onPlace: () => void;
   onToggleFly: () => void;
+  onSneak: (on: boolean) => void;
   onPlaceHold: (held: boolean) => void;
 };
 
@@ -42,6 +43,7 @@ export default function Hud({
   onJump,
   onPlace,
   onToggleFly,
+  onSneak,
   onPlaceHold,
 }: Props) {
   const sprint = stats.mode === "sprint";
@@ -302,6 +304,7 @@ export default function Hud({
           onPlaceHold={onPlaceHold}
           onVertical={onVertical}
           onToggleFly={onToggleFly}
+          onSneak={onSneak}
           creative={stats.mode === "creative"}
           flying={stats.flying}
           weapon={stats.held.kind === "sword" || stats.held.kind === "bow"}

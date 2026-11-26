@@ -951,18 +951,40 @@ export class SoundEngine {
    *  Combat, Tools, Food & UI
    * ===================================================================== */
 
-  swing() {
+  /** a blade or fist through the air; `power` 0..1 makes a heavier, lower, longer whoosh */
+  swing(power = 0.4) {
     if (!this.throttle("swing", 0.14)) return;
-    this.noise(0.12, 0.12, 1900, "bandpass", 0, 0.8);
-    this.tone(360, 0.08, { type: "sine", vol: 0.06, slide: 160 });
+    const p = Math.min(1, Math.max(0, power));
+    this.noise(0.1 + p * 0.1, 0.1 + p * 0.07, 2300 - p * 900, "bandpass", 0, 0.9);
+    this.noise(0.08, 0.05, 5200, "highpass", 0.02);
+    this.tone(420 - p * 120, 0.09 + p * 0.05, { type: "sine", vol: 0.05, slide: 150 });
   }
 
   hit(crit = false) {
+    // flesh thump, bone tick and, on a critical blow, a bright ring of steel
     this.noise(0.14, crit ? 0.32 : 0.22, 900, "lowpass");
+    this.noise(0.05, crit ? 0.2 : 0.12, 3400, "highpass", 0.005);
     this.tone(crit ? 360 : 220, 0.12, { type: "triangle", vol: 0.22, slide: 95 });
+    this.tone(110, 0.1, { type: "sine", vol: crit ? 0.26 : 0.18, slide: 55 });
     if (crit) {
       this.tone(720, 0.16, { type: "sine", vol: 0.14, delay: 0.02, slide: 380 });
+      this.tone(1480, 0.22, { type: "sine", vol: 0.07, delay: 0.03, slide: 1100 });
     }
+  }
+
+  /** the last blow: a deeper crunch and a short rising sparkle for the defeat */
+  finisher() {
+    if (!this.throttle("finisher", 0.2)) return;
+    this.noise(0.22, 0.28, 700, "lowpass");
+    this.tone(90, 0.2, { type: "triangle", vol: 0.24, slide: 45 });
+    this.tone(660, 0.12, { type: "sine", vol: 0.07, delay: 0.1, slide: 990 });
+  }
+
+  /** a shield-like knock when a monster's hit lands on armor */
+  armorHit() {
+    if (!this.throttle("armor_hit", 0.1)) return;
+    this.tone(520, 0.08, { type: "square", vol: 0.06, slide: 260 });
+    this.noise(0.08, 0.12, 2600, "bandpass", 0, 2);
   }
 
   bowDraw() {
@@ -1182,6 +1204,52 @@ export class SoundEngine {
     }
   }
 
+  /** the villager's nasal "hrmm", a little different every time */
+  villagerHmm() {
+    if (!this.throttle("villager_hmm", 0.9)) return;
+    const f = 175 + Math.random() * 35;
+    const double = Math.random() < 0.35;
+    for (let i = 0; i < (double ? 2 : 1); i++) {
+      this.vocalize({
+        pitchTrack: [f * 0.95, f * 1.2, f],
+        duration: 0.42,
+        delay: i * 0.3,
+        formants: [
+          { f: 430, gain: 1.1, q: 5.0 },
+          { f: 1150, gain: 0.8, q: 6.0 },
+          { f: 2350, gain: 0.3, q: 6.0 },
+        ],
+        formantsEnd: [
+          { f: 520, gain: 1.0, q: 5.0 },
+          { f: 1000, gain: 0.75, q: 6.0 },
+          { f: 2300, gain: 0.25, q: 6.0 },
+        ],
+        volume: 0.3,
+        throatRoughness: 0.2,
+        tremoloRate: 5,
+        tremoloDepth: 5,
+      });
+    }
+  }
+
+  villagerHurt() {
+    if (!this.throttle("villager_hurt", 0.4)) return;
+    const f = 250 + Math.random() * 30;
+    this.vocalize({
+      pitchTrack: [f, f * 1.35, f * 0.9],
+      duration: 0.3,
+      formants: [
+        { f: 560, gain: 1.1, q: 5.0 },
+        { f: 1350, gain: 0.8, q: 5.5 },
+        { f: 2500, gain: 0.3, q: 6.0 },
+      ],
+      volume: 0.32,
+      throatRoughness: 0.3,
+      flutterRate: 34,
+      flutterDepth: 0.25,
+    });
+  }
+
   // Mob Sound Dispatcher
   mob(kind: number) {
     switch (kind) {
@@ -1208,6 +1276,9 @@ export class SoundEngine {
         break;
       case 7:
         this.spiderChitter();
+        break;
+      case 8:
+        this.villagerHmm();
         break;
       default:
         this.pigOink();
@@ -1237,6 +1308,9 @@ export class SoundEngine {
         break;
       case 7:
         this.spiderChitter();
+        break;
+      case 8:
+        this.villagerHurt();
         break;
       default:
         this.tone(200, 0.2, { type: "square", vol: 0.2 });

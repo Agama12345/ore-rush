@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PickaxeIcon, cx } from "./ui";
 import { t } from "../game/i18n";
 
@@ -9,11 +9,20 @@ type Props = {
   onPlace: () => void;
   onVertical: (v: number) => void;
   onToggleFly: () => void;
+  onSneak: (on: boolean) => void;
   onPlaceHold: (held: boolean) => void;
   creative: boolean;
   flying: boolean;
   weapon: boolean;
 };
+
+function buzz(ms = 8) {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    /* unsupported */
+  }
+}
 
 function Joystick({ onMove }: { onMove: Props["onMove"] }) {
   const baseRef = useRef<HTMLDivElement>(null);
@@ -115,6 +124,7 @@ function HoldButton({
       onPointerDown={(e) => {
         e.preventDefault();
         e.stopPropagation();
+        buzz();
         onDown();
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -136,12 +146,34 @@ function HoldButton({
   );
 }
 
-export default function TouchControls({ onMove, onMining, onJump, onPlace, onPlaceHold, onVertical, onToggleFly, creative, flying, weapon }: Props) {
+export default function TouchControls({ onMove, onMining, onJump, onPlace, onPlaceHold, onVertical, onToggleFly, onSneak, creative, flying, weapon }: Props) {
+  const [sneak, setSneak] = useState(false);
+  useEffect(() => () => onSneak(false), [onSneak]);
   return (
     <div className="pointer-events-none absolute inset-0 z-30">
       <div className="absolute left-3 touch-bottom sm:left-5">
         <Joystick onMove={onMove} />
       </div>
+
+      {!creative && (
+        <div className="absolute left-[126px] touch-bottom sm:left-[142px]">
+          <button
+            type="button"
+            aria-label="Sneak"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              buzz();
+              const next = !sneak;
+              setSneak(next);
+              onSneak(next);
+            }}
+            className={cx("touch-action-btn vert pointer-events-auto", sneak && "fly-on")}
+          >
+            <span className="font-pixel text-[7px]">{t("touch.sneak")}</span>
+          </button>
+        </div>
+      )}
 
       {creative && (
         <div className="absolute left-[126px] touch-bottom flex flex-col gap-2 sm:left-[142px]">
@@ -196,6 +228,7 @@ export default function TouchControls({ onMove, onMining, onJump, onPlace, onPla
             onPointerDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
+              buzz();
               onJump();
             }}
           >

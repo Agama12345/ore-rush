@@ -51,9 +51,11 @@ import {
   CHUNK_VOLUME,
   SEA_LEVEL,
   WORLD_HEIGHT,
+  VILLAGE_RADIUS,
   blockIndex,
   generateChunk,
   sampleColumn,
+  villagesNear,
 } from "./worldgen";
 import { SoundEngine, type Material } from "./audio";
 import { loadSkinAsync, skinToCanvas } from "./skin";
@@ -278,8 +280,12 @@ type Mob = {
   yaw: number;
   timer: number;
   walk: number;
-  kind: number; // 0 pig, 1 sheep, 2 cow, 3 zombie, 4 chicken
+  kind: number; // 0 pig, 1 sheep, 2 cow, 3 zombie, 4 chicken, 5 skeleton, 6 creeper, 7 spider, 8 villager
   hp: number;
+  /** seconds left of a melee wind-up: the arm is raised and the blow only lands when it runs out */
+  windup: number;
+  /** villagers stay near the village they belong to: x, z of its well */
+  home?: [number, number];
   hostile: boolean;
   hurt: number;
   attackCd: number;
@@ -477,6 +483,9 @@ export class VoxelGame {
   private lastJumpTap = 0;
   private lastPlace = 0;
   private attackCd = 0;
+  /** seconds of near-frozen time after a solid hit, so blows feel heavy */
+  private hitStop = 0;
+  private villagerTimer = 0;
   private target: VoxelHit | null = null;
   private targetId = 0;
   private progress = 0;
@@ -901,6 +910,12 @@ export class VoxelGame {
     }
   }
 
+  /** touch sneak toggle: reuses the Shift key state (edge guard, descend while flying/swimming) */
+  setSneak(on: boolean) {
+    if (on) this.keys.add("ShiftLeft");
+    else this.keys.delete("ShiftLeft");
+  }
+
   setPlaceHeld(on: boolean) {
     this.placeHeld = on;
   }
@@ -1000,7 +1015,19 @@ export class VoxelGame {
       return;
     }
     const mob = this.pickMob();
-    if (mob) this.attackMob(mob, isItem(heldId) ? attackDamage(heldId) : 1);
+    const weapon = item?.kind;
+    const heavy = weapon === "axe";
+    const cooldown = weapon === "sword" ? 0.38 : heavy ? 0.62 : 0.34;
+    if (!mob) {
+      // a swing at nothing still whooshes; while mining a block it stays quiet
+      if (!this.target) this.sfx.swing(heavy ? 0.9 : weapon === "sword" ? 0.55 : 0.2);
+      return;
+    }
+    this.sfx.swing(heavy ? 0.9 : weapon === "sword" ? 0.55 : 0.2);
+    const p = this.player;
+    // a critical blow: falling, not swimming or flying
+    const crit = !p.onGround && p.vel.y < -0.6 && !p.flying && !p.swimming;
+    this.attackMob(mob, isItem(heldId) ? attackDamage(heldId) : 1, { crit, heavy, sweep: weapon === "sword", cooldown });
   }
 
   place() {
@@ -2857,7 +2884,8 @@ export class VoxelGame {
       timer: 0,
       walk: 0,
       kind,
-      hp: kind === 3 || kind === 5 || kind === 6 ? 20 : kind === 7 ? 16 : kind === 4 ? 4 : 10,
+      hp: kind === 3 || kind === 5 || kind === 6 || kind === MOB.VILLAGER ? 20 : kind === 7 ? 16 : kind === 4 ? 4 : 10,
+      windup: 0,
       hostile: kind === 3 || kind === 5 || kind === 6 || kind === 7,
       hurt: 0,
       attackCd: 0,
@@ -2886,7 +2914,7 @@ export class VoxelGame {
     }
     const night = this.daylight < 0.4;
     let guard = 0;
-    while (this.mobs.length < MAX_MOBS && guard++ < 40) {
+    while (this.ambientCount() < MAX_MOBS && guard++ < 40) {
       const angle = Math.random() * Math.PI * 2;
       const dist = 12 + Math.random() * 26;
       const x = Math.floor(this.player.pos.x + Math.cos(angle) * dist);
@@ -2901,6 +2929,43 @@ export class VoxelGame {
       const hostileKind = pick < 0.4 ? MOB.ZOMBIE : pick < 0.62 ? MOB.SKELETON : pick < 0.82 ? MOB.CREEPER : MOB.SPIDER;
       this.mobs.push(this.createMob(hostile ? hostileKind : passive, x + 0.5, col.height + 1.02, z + 0.5));
     }
+  }
+
+  /** mobs that count against the spawn cap: villagers belong to their village and do not */
+  private ambientCount() {
+    let n = 0;
+    for (const m of this.mobs) if (m.kind !== MOB.VILLAGER) n++;
+    return n;
+  }
+
+  /** keep a few villagers living in every village near the player */
+  private spawnVillagers() {
+    const px = this.player.pos.x;
+    const pz = this.player.pos.z;
+    for (const v of villagesNear(px, pz, 80, this.seed)) {
+      let present = 0;
+      for (const m of this.mobs) {
+        if (m.kind === MOB.VILLAGER && Math.hypot(m.group.position.x - v.x, m.group.position.z - v.z) < VILLAGE_RADIUS + 14) present++;
+      }
+      const want = Math.min(5, 2 + v.buildings.length);
+      if (present >= want || v.spots.length === 0) continue;
+      const spot = v.spots[Math.floor(Math.random() * v.spots.length)];
+      if (!this.getChunk(Math.floor(spot[0] / CHUNK_SIZE), Math.floor(spot[2] / CHUNK_SIZE))) continue;
+      if (Math.hypot(spot[0] - px, spot[2] - pz) < 3) continue;
+      const mob = this.createMob(MOB.VILLAGER, spot[0], spot[1], spot[2]);
+      mob.home = [v.x, v.z];
+      this.mobs.push(mob);
+    }
+  }
+
+  /** shove the player away from a point (a monster's blow) */
+  private knockPlayer(fromX: number, fromZ: number, power: number) {
+    const dx = this.player.pos.x - fromX;
+    const dz = this.player.pos.z - fromZ;
+    const d = Math.hypot(dx, dz) || 1;
+    this.player.vel.x += (dx / d) * power;
+    this.player.vel.z += (dz / d) * power;
+    if (this.player.onGround) this.player.vel.y = Math.max(this.player.vel.y, 3.2);
   }
 
   private mobAt(x: number, y: number, z: number) {
@@ -2931,20 +2996,64 @@ export class VoxelGame {
     return best;
   }
 
-  private attackMob(mob: Mob, damage: number) {
-    if (this.attackCd > 0 || mob.dying > 0) return;
-    this.attackCd = 0.34;
+  private attackMob(
+    mob: Mob,
+    baseDamage: number,
+    opts: { crit?: boolean; heavy?: boolean; sweep?: boolean; cooldown?: number; secondary?: boolean } = {}
+  ) {
+    if (mob.dying > 0) return;
+    if (!opts.secondary) {
+      if (this.attackCd > 0) return;
+      this.attackCd = opts.cooldown ?? 0.34;
+    }
+    const sprintHit =
+      (this.keys.has("ControlLeft") || Math.hypot(this.touchMove.x, this.touchMove.y) > 0.93) &&
+      Math.hypot(this.player.vel.x, this.player.vel.z) > 3;
+    const crit = !!opts.crit;
+    const damage = baseDamage * (crit ? 1.5 : 1);
     mob.hp -= damage;
     mob.hurt = 0.3;
     mob.flee = 5;
-    const dir = new THREE.Vector3(mob.group.position.x - this.player.pos.x, 0, mob.group.position.z - this.player.pos.z).normalize();
-    mob.vel.x += dir.x * 7;
-    mob.vel.z += dir.z * 7;
-    mob.vel.y = Math.max(mob.vel.y, 4.5);
-    this.sfx.hit(damage >= 6);
+    mob.windup = 0; // a hit interrupts the wind-up
+
+    // knockback: harder when sprinting, crit or with an axe
+    const push = (opts.secondary ? 4.5 : 7) + (sprintHit ? 3.5 : 0) + (crit ? 2 : 0) + (opts.heavy ? 2 : 0);
+    const dir = new THREE.Vector3(mob.group.position.x - this.player.pos.x, 0, mob.group.position.z - this.player.pos.z);
+    if (dir.lengthSq() < 1e-6) dir.set(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
+    dir.normalize();
+    mob.vel.x += dir.x * push;
+    mob.vel.z += dir.z * push;
+    mob.vel.y = Math.max(mob.vel.y, opts.secondary ? 3.2 : 4.5);
+
+    const strong = crit || damage >= 6;
+    this.sfx.hit(strong);
     this.sfx.mobHurt(mob.kind);
-    this.spawnBurst(mob.group.position.x, mob.group.position.y + 1, mob.group.position.z, 0xc23a32, 8, 2.4);
-    this.trauma = Math.min(1, this.trauma + 0.12);
+    const at = mob.group.position;
+    this.spawnBurst(at.x, at.y + mob.model.height * 0.6, at.z, 0xc23a32, opts.secondary ? 5 : 8, 2.4);
+    if (crit) this.spawnBurst(at.x, at.y + mob.model.height * 0.8, at.z, 0xffe08a, 10, 3.2);
+    if (!opts.secondary) {
+      this.hitStop = crit ? 0.07 : 0.04;
+      this.fovKick = Math.max(this.fovKick, crit ? 1.6 : 0.7);
+    }
+    this.trauma = Math.min(1, this.trauma + (crit ? 0.2 : 0.1));
+
+    // sword sweep: neighbours in front of the player take half of the blow
+    if (opts.sweep && !opts.secondary) {
+      this.tempDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      this.tempDir.y = 0;
+      this.tempDir.normalize();
+      for (const other of this.mobs) {
+        if (other === mob || other.dying > 0) continue;
+        const o = other.group.position;
+        if (Math.hypot(o.x - at.x, o.z - at.z) > 1.8) continue;
+        const ox = o.x - this.player.pos.x;
+        const oz = o.z - this.player.pos.z;
+        const od = Math.hypot(ox, oz);
+        if (od > 3.4 || od < 0.01) continue;
+        if ((ox * this.tempDir.x + oz * this.tempDir.z) / od < 0.25) continue;
+        this.attackMob(other, baseDamage * 0.5, { secondary: true });
+      }
+    }
     if (mob.hp <= 0) this.killMob(mob);
   }
 
@@ -2954,6 +3063,7 @@ export class VoxelGame {
     mob.dying = 0.75;
     this.kills++;
     this.sfx.mobHurt(mob.kind);
+    this.sfx.finisher();
     if (this.mode !== "creative") {
       (MOB_DROPS[mob.kind] ?? []).forEach((drop) => {
         if (drop.chance !== undefined && Math.random() > drop.chance) return;
@@ -3049,8 +3159,7 @@ export class VoxelGame {
           if (mob.dying > 0) continue;
           const mp = mob.group.position;
           if (Math.abs(mp.x - p.x) < 0.75 && Math.abs(mp.z - p.z) < 0.75 && p.y > mp.y - 0.2 && p.y < mp.y + mob.model.height + 0.3) {
-            this.attackCd = 0;
-            this.attackMob(mob, damage);
+            this.attackMob(mob, damage, { secondary: true });
             if (isSnow) {
               this.sfx.broke("snow");
               this.spawnBurst(p.x, p.y, p.z, 0xffffff, 10, 2.0);
@@ -3141,9 +3250,25 @@ export class VoxelGame {
         mob.dir = Math.atan2(dz, dx);
         const spider = mob.kind === MOB.SPIDER;
         speed = spider ? 3.5 : 2.5;
-        if (distToPlayer < (spider ? 1.8 : 1.6) && Math.abs(this.player.pos.y - p.y) < 2 && mob.attackCd <= 0) {
-          mob.attackCd = spider ? 0.9 : 1.1;
-          this.damagePlayer(spider ? 2 : 3, spider ? "spider" : "zombie");
+        const reach = spider ? 1.8 : 1.6;
+        const inReach = (extra: number) => distToPlayer < reach + extra && Math.abs(this.player.pos.y - p.y) < 2;
+        if (mob.windup > 0) {
+          // the blow is telegraphed: the monster slows and raises its arm, then strikes
+          mob.windup -= dt;
+          speed *= 0.25;
+          if (mob.windup <= 0) {
+            mob.attackCd = spider ? 0.9 : 1.1;
+            if (inReach(0.45)) {
+              const before = this.health;
+              this.damagePlayer(spider ? 2 : 3, spider ? "spider" : "zombie");
+              if (this.health < before) {
+                this.knockPlayer(p.x, p.z, spider ? 4.5 : 6.5);
+                if (this.armorItem) this.sfx.armorHit();
+              }
+            }
+          }
+        } else if (inReach(0) && mob.attackCd <= 0) {
+          mob.windup = spider ? 0.22 : 0.38;
         }
       } else if (mob.flee > 0) {
         if (mob.timer <= 0) {
@@ -3167,6 +3292,10 @@ export class VoxelGame {
             mob.graze = 2.2 + Math.random() * 1.5;
           } else {
             mob.dir = Math.random() * Math.PI * 2;
+            // villagers do not wander off: past 16 blocks from the well they head back
+            if (mob.home && Math.hypot(mob.home[0] - p.x, mob.home[1] - p.z) > 16) {
+              mob.dir = Math.atan2(mob.home[1] - p.z, mob.home[0] - p.x);
+            }
           }
         }
         speed = mob.timer > 1 && mob.graze <= 0 ? (mob.kind === 4 ? 1.2 : 1.3) : 0;
@@ -3235,8 +3364,13 @@ export class VoxelGame {
       });
       model.body.position.y = moving ? Math.abs(Math.sin(mob.walk)) * 0.035 : 0;
       model.arms.forEach((arm, index) => {
-        arm.rotation.x = -Math.PI / 2 + Math.sin(this.elapsed * 2.2 + index) * 0.08;
+        const raise = mob.windup > 0 ? -0.75 * Math.min(1, (0.38 - mob.windup) * 6 + 0.3) : 0;
+        arm.rotation.x = lerp(arm.rotation.x, -Math.PI / 2 + Math.sin(this.elapsed * 2.2 + index) * 0.08 + raise, Math.min(1, dt * 20));
       });
+      if (model.tail) {
+        // tails swish; a hurt or fleeing animal whips it faster
+        model.tail.rotation.z = Math.sin(this.elapsed * (mob.flee > 0 ? 14 : 3.2) + mob.dir * 5) * (mob.flee > 0 ? 0.55 : 0.22);
+      }
       model.wings.forEach((wing, index) => {
         const flapping = !mob.onGround || mob.flee > 0;
         const target = flapping ? (Math.sin(this.elapsed * 34) * 0.5 + 0.6) * (index ? -1 : 1) : 0;
@@ -3270,7 +3404,12 @@ export class VoxelGame {
         if (distToPlayer < MOB_HEARING_RANGE) this.sfx.mob(mob.kind);
       }
     }
-    if (this.mobs.length < MAX_MOBS && Math.random() < dt * 0.35) this.spawnMobs(false);
+    if (this.ambientCount() < MAX_MOBS && Math.random() < dt * 0.35) this.spawnMobs(false);
+    this.villagerTimer -= dt;
+    if (this.villagerTimer <= 0) {
+      this.villagerTimer = 1.5;
+      this.spawnVillagers();
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -3976,7 +4115,7 @@ export class VoxelGame {
     // mobs caught in the blast
     this.mobs.slice().forEach((mob) => {
       const d = mob.group.position.distanceTo(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5));
-      if (d < 6) this.attackMob(mob, 25 - d * 3);
+      if (d < 6) this.attackMob(mob, 25 - d * 3, { secondary: true });
     });
 
     const px = this.player.pos.x - (x + 0.5);
@@ -4339,7 +4478,11 @@ export class VoxelGame {
   private loop = () => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    let dt = Math.min(this.clock.getDelta(), 0.05);
+    if (this.hitStop > 0) {
+      this.hitStop -= dt;
+      dt *= 0.1;
+    }
     this.elapsed += dt;
     this.fps = lerp(this.fps, 1 / Math.max(dt, 0.0001), 0.08);
     const playing = this.screen === "playing";

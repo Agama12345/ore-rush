@@ -130,6 +130,7 @@ const D: Record<string, Entry> = {
   "touch.attack": { en: "ATTACK", pl: "ATAK" },
   "touch.place": { en: "PLACE", pl: "POSTAW" },
   "touch.jump": { en: "JUMP", pl: "SKOK" },
+  "touch.sneak": { en: "SNEAK", pl: "SKRADAJ" },
   "touch.fly": { en: "FLY", pl: "LOT" },
 
   /* ---------- pause ---------- */
