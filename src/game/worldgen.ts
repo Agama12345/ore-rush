@@ -698,12 +698,37 @@ function decorate(
   }
 }
 
+/* ---------------- Structure cells ----------------
+ * The world is cut into cells of 100 x 100 columns (10 000 tiles). Each cell rolls once against the percent table
+ * below and gets AT MOST ONE structure: a village, a ruin, a well, or nothing when the roll lands in the
+ * remaining percent. A higher percent makes that structure more likely to appear in a cell. Everything comes
+ * from the seed alone, so a structure that crosses a chunk border is built identically by every chunk it touches.
+ * (Sites with unsuitable terrain - water, mountains, steep slopes - are skipped, so real density is a bit lower.)
+ *
+ * Edit the percents to tune the world: they should add up to 100 or less. */
+export const STRUCTURE_CELL = 100;
+export type StructureKind = "village" | "ruin" | "well";
+export const STRUCTURE_CHANCES: { kind: StructureKind; percent: number }[] = [
+  { kind: "village", percent: 45 },
+  { kind: "ruin", percent: 30 },
+  { kind: "well", percent: 25 },
+];
+
+/** which structure (if any) the cell wants, chosen by one seeded percent roll */
+export function structureOfCell(gx: number, gz: number, seed: number): StructureKind | null {
+  const roll = hash2(gx * 1.37 + 0.41, gz * 2.11 + 0.73, seed + 12000) * 100;
+  let acc = 0;
+  for (const entry of STRUCTURE_CHANCES) {
+    acc += entry.percent;
+    if (roll < acc) return entry.kind;
+  }
+  return null;
+}
+
 /* ---------------- Villages ----------------
- * One village candidate per 71 x 71 cell (5041 columns: about one per 5000 blocks). Everything comes from
- * the seed alone, so a village that crosses a chunk border is built identically by every chunk it touches.
  * Layout (+x east, +z south): a well on a cobble plaza in the middle, two gravel roads crossing it and up to
  * eight lots: four close to the plaza and four at the ends of the north-south road. */
-export const VILLAGE_CELL = 71;
+export const VILLAGE_CELL = STRUCTURE_CELL;
 export const VILLAGE_RADIUS = 26;
 const VILLAGE_MARGIN = 24;
 
@@ -803,11 +828,15 @@ function layoutVillage(px: number, pz: number, baseHeight: number, biome: number
   return { x: px, z: pz, base: baseHeight, biome, buildings, spots };
 }
 
-/** the village of a 71 x 71 cell, or null when its terrain is no good (water, mountains, steep slopes) */
+/** the village of a structure cell, or null when its terrain is no good (water, mountains, steep slopes) */
 export function villageOf(gx: number, gz: number, seed: number): Village | null {
   const key = `${seed}|${gx}|${gz}`;
   const cached = villageCache.get(key);
   if (cached !== undefined) return cached;
+  if (structureOfCell(gx, gz, seed) !== "village") {
+    villageCache.set(key, null);
+    return null;
+  }
 
   let found: Village | null = null;
   for (let attempt = 0; attempt < 14 && !found; attempt++) {
@@ -1051,9 +1080,8 @@ function buildVillage(v: Village, cx: number, cz: number, blocks: Uint8Array, he
 }
 
 /* ---------------- Ruins & wells ----------------
- * One candidate site per 71 x 71 region (about one per 5000 blocks), found from the seed alone, so a
- * structure that crosses a chunk border is built identically by both chunks. */
-const REGION = 71;
+ * Placed in the cells whose percent roll (see STRUCTURE_CHANCES) picked "ruin" or "well". */
+const REGION = STRUCTURE_CELL;
 
 function setIn(blocks: Uint8Array, lx: number, y: number, lz: number, id: number) {
   if (lx < 0 || lz < 0 || lx >= CHUNK_SIZE || lz >= CHUNK_SIZE || y < 1 || y >= GEN_HEIGHT) return;
@@ -1082,6 +1110,8 @@ function decorateStructures(cx: number, cz: number, blocks: Uint8Array, heights:
 
   for (let gz = Math.floor(minZ / REGION); gz <= Math.floor(maxZ / REGION); gz++) {
     for (let gx = Math.floor(minX / REGION); gx <= Math.floor(maxX / REGION); gx++) {
+      const kind = structureOfCell(gx, gz, seed);
+      if (kind !== "ruin" && kind !== "well") continue;
       const sx = gx * REGION + 8 + Math.floor(hash2(gx * 3.3, gz * 9.1, seed + 9002) * (REGION - 16));
       const sz = gz * REGION + 8 + Math.floor(hash2(gx * 5.9, gz * 2.7, seed + 9003) * (REGION - 16));
       if (sx < minX || sx > maxX || sz < minZ || sz > maxZ) continue;
@@ -1090,7 +1120,7 @@ function decorateStructures(cx: number, cz: number, blocks: Uint8Array, heights:
       if (height <= SEA_LEVEL + 2 || biome === Biome.OCEAN || biome === Biome.BEACH || biome === Biome.SNOWY || biome === Biome.MOUNTAINS) continue;
       if (nearVillage(sx, sz, seed, VILLAGE_RADIUS + 8)) continue;
 
-      const well = hash2(gx * 1.7, gz * 8.3, seed + 9004) < (biome === Biome.DESERT ? 0.6 : 0.3);
+      const well = kind === "well";
       const base = height;
       const rx0 = sx - 2;
       const rz0 = sz - 2;
