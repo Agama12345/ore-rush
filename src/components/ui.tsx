@@ -1,6 +1,6 @@
+import { itemIconUrl } from "../game/itemIcons";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { BLOCKS, blockIconStyle } from "../game/blocks";
-import { SWORD_MODELS } from "../game/swordModels";
 import { ITEMS, isItem } from "../game/items";
 import { t, type Lang } from "../game/i18n";
 import type { ScoreEntry } from "../types";
@@ -28,10 +28,11 @@ export function VoxelCube({ className = "" }: { className?: string }) {
 export function ToolIcon({ id, size = 30, className = "" }: { id: number; size?: number; className?: string }) {
   const item = ITEMS[id];
   if (!item) return null;
-  if (item.model) {
+  const pixelIcon = itemIconUrl(id);
+  if (pixelIcon) {
     return (
       <img
-        src={SWORD_MODELS[item.model].icon}
+        src={pixelIcon}
         width={size}
         height={size}
         alt={item.name}
