@@ -1,9 +1,5 @@
 # Credits
 
-## Sword models
-Portal, Monkey, Nest, Wax and Mandrake swords come from the **Swordtember 2026** pack by **@conczin**
-(Blockbench Workshop), licensed under **CC BY 4.0**. Used with credit to the creator.
-
 ## Sound recordings
 Footsteps, digging, breaking, placing, damage and explosion sounds are recordings taken from the
 Minetest Game media (https://github.com/minetest/minetest_game). Only files under CC0 or CC BY 3.0
