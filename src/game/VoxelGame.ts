@@ -280,6 +280,8 @@ type Mob = {
   yaw: number;
   timer: number;
   walk: number;
+  /** how many half-strides have been heard (footstep sounds) */
+  stepCount?: number;
   kind: number; // 0 pig, 1 sheep, 2 cow, 3 zombie, 4 chicken, 5 skeleton, 6 creeper, 7 spider, 8 villager
   hp: number;
   /** seconds left of a melee wind-up: the arm is raised and the blow only lands when it runs out */
@@ -2968,7 +2970,7 @@ export class VoxelGame {
 
     const strong = crit || damage >= 6;
     this.sfx.hit(strong);
-    this.sfx.mobHurt(mob.kind);
+    if (mob.hp > 0) this.sfx.mobHurt(mob.kind); // the killing blow gets the death cry instead
     const at = mob.group.position;
     this.spawnBurst(at.x, at.y + mob.model.height * 0.6, at.z, 0xc23a32, opts.secondary ? 5 : 8, 2.4);
     if (crit) this.spawnBurst(at.x, at.y + mob.model.height * 0.8, at.z, 0xffe08a, 10, 3.2);
@@ -3003,7 +3005,7 @@ export class VoxelGame {
     this.spawnBurst(p.x, p.y + 0.8, p.z, 0xb8302a, 8, 2.2);
     mob.dying = 0.75;
     this.kills++;
-    this.sfx.mobHurt(mob.kind);
+    this.sfx.mobDie(mob.kind);
     this.sfx.finisher();
     if (this.mode !== "creative") {
       (MOB_DROPS[mob.kind] ?? []).forEach((drop) => {
@@ -3298,6 +3300,11 @@ export class VoxelGame {
       const moving = horizontal > 0.25;
       if (moving) mob.walk += dt * horizontal * 3.6;
       const amp = Math.min(0.75, horizontal * 0.4);
+      const strides = Math.floor(mob.walk / Math.PI);
+      if (moving && strides !== (mob.stepCount ?? strides)) {
+        if (distToPlayer < 14 && mob.dying <= 0) this.sfx.mobStep(mob.kind, clamp(1 - distToPlayer / 14, 0.15, 1));
+      }
+      mob.stepCount = strides;
       model.legs.forEach((leg, index) => {
         const sign = model.legs.length === 4 ? (index === 0 || index === 3 ? 1 : -1) : index % 2 ? -1 : 1;
         const targetRot = moving ? Math.sin(mob.walk) * amp * sign : 0;

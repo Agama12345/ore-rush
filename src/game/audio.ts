@@ -1251,6 +1251,130 @@ export class SoundEngine {
   }
 
   // Mob Sound Dispatcher
+  /* ---- hurt / death voices and footsteps: every mob gets its own ---- */
+
+  cowHurt() {
+    if (!this.throttle("cow_hurt", 0.4)) return;
+    this.vocalize({
+      pitchTrack: [150, 190, 120],
+      duration: 0.42,
+      formants: [
+        { f: 480, gain: 1.2, q: 4.0 },
+        { f: 1100, gain: 0.6, q: 5.0 },
+      ],
+      volume: 0.42,
+      throatRoughness: 0.5,
+      flutterRate: 18,
+      flutterDepth: 0.2,
+    });
+  }
+
+  chickenSquawk() {
+    if (!this.throttle("chicken_squawk", 0.3)) return;
+    for (let i = 0; i < 3; i++) {
+      this.tone(1500 + Math.random() * 500, 0.07, { type: "sawtooth", vol: 0.1, slide: -500, delay: i * 0.085 });
+      this.noise(0.06, 0.05, 2800, "bandpass", i * 0.085, 3);
+    }
+  }
+
+  creeperHurt() {
+    if (!this.throttle("creeper_hurt", 0.35)) return;
+    this.noise(0.28, 0.3, 5200, "bandpass", 0, 1.6, true);
+    this.tone(330, 0.2, { type: "triangle", vol: 0.08, slide: -140 });
+  }
+
+  spiderHurt() {
+    if (!this.throttle("spider_hurt", 0.35)) return;
+    this.noise(0.3, 0.2, 5600, "bandpass", 0, 4, true);
+    this.tone(1600, 0.22, { type: "sawtooth", vol: 0.07, slide: -900 });
+    this.spiderChitter();
+  }
+
+  skeletonHurt() {
+    if (!this.throttle("skeleton_hurt", 0.3)) return;
+    for (let i = 0; i < 4; i++) {
+      this.tone(520 + Math.random() * 380, 0.035, { type: "square", vol: 0.1, slide: -200, delay: i * 0.035 });
+      this.noise(0.03, 0.1, 4200, "highpass", i * 0.035);
+    }
+  }
+
+  /** the last sound a mob makes: lower and longer than its hurt cry */
+  mobDie(kind: number) {
+    switch (kind) {
+      case 0:
+        this.vocalize({ pitchTrack: [420, 300, 120], duration: 0.75, formants: [{ f: 700, gain: 1.1, q: 3 }, { f: 1500, gain: 0.5, q: 4 }], volume: 0.4, throatRoughness: 0.6 });
+        break;
+      case 1:
+        this.vocalize({ pitchTrack: [330, 260, 150], duration: 0.8, formants: [{ f: 900, gain: 1.1, q: 3 }, { f: 1800, gain: 0.4, q: 4 }], volume: 0.38, tremoloRate: 22, tremoloDepth: 0.4 });
+        break;
+      case 2:
+        this.vocalize({ pitchTrack: [130, 95, 55], duration: 1.0, formants: [{ f: 300, gain: 1.3, q: 4 }, { f: 700, gain: 0.7, q: 4 }], volume: 0.46, throatRoughness: 0.6 });
+        break;
+      case 3:
+        this.vocalize({ pitchTrack: [110, 80, 45], duration: 1.1, formants: [{ f: 400, gain: 1.3, q: 4 }, { f: 850, gain: 0.7, q: 4.5 }], volume: 0.44, throatRoughness: 0.9, tremoloRate: 5, tremoloDepth: 3 });
+        break;
+      case 4:
+        this.chickenSquawk();
+        this.tone(900, 0.4, { type: "sawtooth", vol: 0.07, slide: -700, delay: 0.25 });
+        break;
+      case 5:
+        for (let i = 0; i < 7; i++) {
+          this.tone(260 + Math.random() * 360, 0.04, { type: "square", vol: 0.09, slide: -120, delay: i * 0.05 + Math.random() * 0.02 });
+          this.noise(0.04, 0.1, 3600, "highpass", i * 0.05);
+        }
+        break;
+      case 6:
+        this.noise(0.5, 0.3, 4400, "bandpass", 0, 1.2, true);
+        break;
+      case 7:
+        this.spiderHurt();
+        this.noise(0.55, 0.1, 3000, "bandpass", 0.2, 2, true);
+        break;
+      case 8:
+        this.vocalize({ pitchTrack: [210, 170, 110], duration: 0.7, formants: [{ f: 460, gain: 1.2, q: 4 }, { f: 1200, gain: 0.6, q: 5 }], volume: 0.4, throatRoughness: 0.4 });
+        break;
+      default:
+        this.tone(180, 0.4, { type: "sawtooth", vol: 0.15, slide: -100 });
+    }
+  }
+
+  /** footfall of a walking mob; `v` (0..1) is how close it is */
+  mobStep(kind: number, v = 1) {
+    if (!this.throttle(`mobstep_${kind}`, 0.12)) return;
+    const j = 0.85 + Math.random() * 0.3;
+    switch (kind) {
+      case 2: // cow: heavy hoof thud
+        this.tone(95 * j, 0.12, { type: "sine", vol: 0.2 * v, slide: -35 });
+        this.noise(0.07, 0.12 * v, 700, "lowpass");
+        break;
+      case 0:
+      case 1: // pig, sheep: lighter hoof
+        this.tone(130 * j, 0.08, { type: "sine", vol: 0.12 * v, slide: -40 });
+        this.noise(0.05, 0.1 * v, 1100, "lowpass");
+        break;
+      case 4: // chicken: tiny pat
+        this.noise(0.025, 0.06 * v, 2600 * j, "bandpass", 0, 2);
+        break;
+      case 3: // zombie: dragging shuffle
+        this.noise(0.12, 0.15 * v, 520 * j, "lowpass", 0, 1);
+        this.tone(70 * j, 0.1, { type: "sine", vol: 0.1 * v, slide: -20 });
+        break;
+      case 5: // skeleton: bone clack
+        this.tone(900 * j, 0.03, { type: "square", vol: 0.06 * v, slide: -300 });
+        this.noise(0.03, 0.08 * v, 3800, "highpass");
+        break;
+      case 7: // spider: quick ticks
+        this.noise(0.02, 0.07 * v, 3600 * j, "bandpass", 0, 4);
+        this.noise(0.02, 0.05 * v, 3000 * j, "bandpass", 0.04, 4);
+        break;
+      case 8: // villager: soft shoe
+        this.noise(0.06, 0.09 * v, 800 * j, "lowpass");
+        break;
+      default:
+        this.noise(0.05, 0.08 * v, 900, "lowpass");
+    }
+  }
+
   mob(kind: number) {
     switch (kind) {
       case 0:
@@ -1295,19 +1419,22 @@ export class SoundEngine {
         this.sheepHurt();
         break;
       case 2:
-        this.cowMoo();
+        this.cowHurt();
         break;
       case 3:
         this.zombieHurt();
         break;
       case 4:
-        this.chickenCluck();
+        this.chickenSquawk();
         break;
       case 5:
-        this.skeletonRattle();
+        this.skeletonHurt();
+        break;
+      case 6:
+        this.creeperHurt();
         break;
       case 7:
-        this.spiderChitter();
+        this.spiderHurt();
         break;
       case 8:
         this.villagerHurt();
