@@ -1,5 +1,6 @@
 const { app, BrowserWindow, shell, Menu } = require("electron");
 const path = require("node:path");
+const { startDiscord, stopDiscord } = require("./discord");
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -34,10 +35,13 @@ function createWindow() {
 
 app.whenReady().then(() => {
   createWindow();
+  startDiscord();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
+
+app.on("before-quit", stopDiscord);
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
