@@ -27,7 +27,6 @@
     },
     "files": [
       "main.js",
-      "discord.js",
       "game/**/*"
     ],
     "win": {
