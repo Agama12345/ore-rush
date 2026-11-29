@@ -1,6 +1,7 @@
-const { app, BrowserWindow, shell, Menu } = require("electron");
+const { app, BrowserWindow, shell, Menu, dialog } = require("electron");
 const path = require("node:path");
 const { Client } = require("@xhayper/discord-rpc");
+const { autoUpdater } = require("electron-updater");
 
 const CLIENT_ID = "1576656180347011184";
 
@@ -34,6 +35,38 @@ function connectDiscord() {
   }
 }
 
+/* Updates: the installed game downloads only the changed parts of the new version
+   (differential download from GitHub Releases), then offers a restart. */
+function setupAutoUpdate(win) {
+  if (!app.isPackaged) return; // not when running from source
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on("error", (error) => {
+    console.log("[ORERUSH] Update check failed:", error && error.message);
+  });
+  autoUpdater.on("update-available", (info) => {
+    console.log("[ORERUSH] Downloading update", info.version);
+  });
+  autoUpdater.on("update-downloaded", (info) => {
+    dialog
+      .showMessageBox(win, {
+        type: "info",
+        title: "Ore Rush",
+        message: `Nowa wersja ${info.version} jest gotowa.`,
+        detail: "Uruchom ponownie grę, aby ją zainstalować. Jeśli wybierzesz „Później”, zainstaluje się po zamknięciu gry.",
+        buttons: ["Uruchom ponownie", "Później"],
+        defaultId: 0,
+        cancelId: 1,
+      })
+      .then(({ response }) => {
+        if (response === 0) autoUpdater.quitAndInstall(true, true);
+      });
+  });
+
+  autoUpdater.checkForUpdates().catch(() => {});
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -62,6 +95,8 @@ function createWindow() {
   win.webContents.on("will-navigate", (event) => event.preventDefault());
 
   win.loadFile(path.join(__dirname, "game", "index.html"));
+
+  setupAutoUpdate(win);
 }
 
 app.whenReady().then(() => {
