@@ -761,15 +761,18 @@ const lavaPainter: Painter = (ctx, ox, oy, rnd) => {
 };
 
 const glassPainter: Painter = (ctx, ox, oy, rnd) => {
-  fill(ctx, ox, oy, rnd, ["#d8eef5", "#cfe9f2", "#e2f4fa"]);
+  // clear pane: only the frame, a few glints and a very faint tint are drawn; the rest stays see-through
+  ctx.fillStyle = "rgba(190, 230, 242, 0.12)";
+  ctx.fillRect(ox, oy, 16, 16);
   for (let i = 0; i < 16; i++) {
-    px(ctx, ox, oy, i, 0, "#a9cfdb");
-    px(ctx, ox, oy, i, 15, "#a9cfdb");
-    px(ctx, ox, oy, 0, i, "#a9cfdb");
-    px(ctx, ox, oy, 15, i, "#a9cfdb");
+    px(ctx, ox, oy, i, 0, "#bfe3ee");
+    px(ctx, ox, oy, i, 15, "#9fcad8");
+    px(ctx, ox, oy, 0, i, "#bfe3ee");
+    px(ctx, ox, oy, 15, i, "#9fcad8");
   }
-  for (let i = 2; i < 7; i++) px(ctx, ox, oy, i, 14 - i, "#ffffff");
-  speckle(ctx, ox, oy, rnd, 4, ["#ffffff"]);
+  for (let i = 3; i < 8; i++) px(ctx, ox, oy, i, 12 - i + 3 - 3 + 0, "#ffffff");
+  for (let i = 9; i < 12; i++) px(ctx, ox, oy, i, 20 - i - 4 + 0, "#e8f8fc");
+  for (let i = 0; i < 3; i++) px(ctx, ox, oy, 2 + Math.floor(rnd() * 12), 2 + Math.floor(rnd() * 12), "rgba(255,255,255,0.35)");
 };
 
 const icePainter: Painter = (ctx, ox, oy, rnd) => {
@@ -1014,14 +1017,20 @@ const sapling: Painter = (ctx, ox, oy) => {
 };
 
 const torchTex: Painter = (ctx, ox, oy) => {
-  for (let y = 7; y < 16; y++) {
-    px(ctx, ox, oy, 7, y, "#7a5326");
-    px(ctx, ox, oy, 8, y, "#946a34");
+  // rows 9-15: wooden post; rows 6-8: the glowing head (its top face samples rows 7-8 too, so it burns from above)
+  for (let y = 9; y < 16; y++) {
+    px(ctx, ox, oy, 7, y, y % 2 ? "#7a5326" : "#6c4920");
+    px(ctx, ox, oy, 8, y, y % 2 ? "#946a34" : "#a1763b");
   }
-  px(ctx, ox, oy, 7, 6, "#ffd271");
-  px(ctx, ox, oy, 8, 6, "#ffe9a8");
-  px(ctx, ox, oy, 7, 5, "#ffb13c");
-  px(ctx, ox, oy, 8, 5, "#ffd271");
+  px(ctx, ox, oy, 7, 8, "#ffd271");
+  px(ctx, ox, oy, 8, 8, "#fff3cc");
+  px(ctx, ox, oy, 7, 7, "#ff9a2a");
+  px(ctx, ox, oy, 8, 7, "#ffc24a");
+  px(ctx, ox, oy, 7, 6, "#ffb13c");
+  px(ctx, ox, oy, 8, 6, "#ffd271");
+  // flame tip: only the inventory icon shows these rows
+  px(ctx, ox, oy, 8, 5, "#ffe18a");
+  px(ctx, ox, oy, 7, 4, "#ff8a1f");
   px(ctx, ox, oy, 8, 4, "#fff3cc");
 };
 

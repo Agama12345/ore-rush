@@ -1,4 +1,4 @@
-import { itemSlabGeometry } from "./itemIcons";
+import { isToolIcon, itemSlabGeometry } from "./itemIcons";
 import * as THREE from "three";
 import {
   atlasUV,
@@ -847,26 +847,42 @@ export class VoxelGame {
     }
     const mat = this.handArm.material as THREE.MeshBasicMaterial;
     mat.map = this.skinTexture;
-    mat.vertexColors = false;
     mat.needsUpdate = true;
+    // neutral grey vertex colours: they only add a little shading on top of the skin
+    const shades = [0.84, 0.76, 1.0, 0.55, 0.92, 0.68];
+    const colors: number[] = [];
+    for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) colors.push(shades[f], shades[f], shades[f]);
+    this.handArm.geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    mat.color.set(0xffffff);
     const uv = this.handArm.geometry.getAttribute("uv") as THREE.BufferAttribute;
-    const mapFace = (face: number, x: number, y: number, w: number, h: number) => {
-      const u0 = x / 64;
-      const u1 = (x + w) / 64;
-      const v1 = 1 - y / 64;
-      const v0 = 1 - (y + h) / 64;
-      uv.setXY(face * 4 + 0, u0, v1);
-      uv.setXY(face * 4 + 1, u1, v1);
-      uv.setXY(face * 4 + 2, u0, v0);
-      uv.setXY(face * 4 + 3, u1, v0);
-    };
-    /* BoxGeometry faces: +x -x +y -y +z -z — right arm */
-    mapFace(0, 48, 20, 4, 12);
-    mapFace(1, 40, 20, 4, 12);
-    mapFace(2, 44, 16, 4, 4);
-    mapFace(3, 48, 16, 4, 4);
-    mapFace(4, 44, 20, 4, 12);
-    mapFace(5, 52, 20, 4, 12);
+    /* The arm lies along z: shoulder at the near end (+z), hand at the far end (-z). The skin's 4x12 arm strips
+       therefore run along the length of the box, with the top of the strip at the shoulder. Each face lists its
+       four vertices in BoxGeometry order (see comments); [u, v] picks a corner of the skin rectangle. */
+    const rect = (x: number, y: number, w: number, h: number) => ({
+      l: x / 64,
+      r: (x + w) / 64,
+      t: 1 - y / 64,
+      b: 1 - (y + h) / 64,
+    });
+    const set = (face: number, corners: [number, number][]) => corners.forEach(([u, v], i) => uv.setXY(face * 4 + i, u, v));
+    const outer = rect(40, 20, 4, 12);
+    const front = rect(44, 20, 4, 12);
+    const inner = rect(48, 20, 4, 12);
+    const back = rect(52, 20, 4, 12);
+    const shoulder = rect(44, 16, 4, 4);
+    const hand = rect(48, 16, 4, 4);
+    // +x (outer side): (near,top) (far,top) (near,bottom) (far,bottom)
+    set(0, [[outer.l, outer.t], [outer.l, outer.b], [outer.r, outer.t], [outer.r, outer.b]]);
+    // -x (inner side): (far,top) (near,top) (far,bottom) (near,bottom)
+    set(1, [[inner.r, inner.b], [inner.r, inner.t], [inner.l, inner.b], [inner.l, inner.t]]);
+    // +y (front of the arm, faces up): (left,far) (right,far) (left,near) (right,near)
+    set(2, [[front.l, front.b], [front.r, front.b], [front.l, front.t], [front.r, front.t]]);
+    // -y (back of the arm): (left,near) (right,near) (left,far) (right,far)
+    set(3, [[back.l, back.t], [back.r, back.t], [back.l, back.b], [back.r, back.b]]);
+    // +z (shoulder end)
+    set(4, [[shoulder.l, shoulder.t], [shoulder.r, shoulder.t], [shoulder.l, shoulder.b], [shoulder.r, shoulder.b]]);
+    // -z (the hand)
+    set(5, [[hand.l, hand.t], [hand.r, hand.t], [hand.l, hand.b], [hand.r, hand.b]]);
     uv.needsUpdate = true;
   }
 
@@ -1019,12 +1035,13 @@ export class VoxelGame {
     const weapon = item?.kind;
     const heavy = weapon === "axe";
     const cooldown = weapon === "sword" ? 0.38 : heavy ? 0.62 : 0.34;
+    const swingKind = weapon === "sword" ? "sword" : heavy ? "axe" : "fist";
     if (!mob) {
       // a swing at nothing still whooshes; while mining a block it stays quiet
-      if (!this.target) this.sfx.swing(heavy ? 0.9 : weapon === "sword" ? 0.55 : 0.2);
+      if (!this.target) this.sfx.swing(heavy ? 0.9 : weapon === "sword" ? 0.55 : 0.2, swingKind);
       return;
     }
-    this.sfx.swing(heavy ? 0.9 : weapon === "sword" ? 0.55 : 0.2);
+    this.sfx.swing(heavy ? 0.9 : weapon === "sword" ? 0.55 : 0.2, swingKind);
     const p = this.player;
     // a critical blow: falling, not swimming or flying
     const crit = !p.onGround && p.vel.y < -0.6 && !p.flying && !p.swimming;
@@ -2176,6 +2193,12 @@ export class VoxelGame {
             continue;
           }
 
+          /* ---- the torch: a real little post, not a flat sprite ---- */
+          if (id === B.TORCH) {
+            this.emitBox(buffers.cutout, originX + lx, y, originZ + lz, [0.4375, 0, 0.4375, 0.5625, 0.625, 0.5625], def.top, def.top, 1.18);
+            continue;
+          }
+
           /* ---- cross-shaped plants ---- */
           if (def.cross) {
             const target = buffers.cutout;
@@ -2703,9 +2726,10 @@ export class VoxelGame {
     const slab = itemSlabGeometry(itemId);
     if (slab) {
       const sprite = new THREE.Mesh(slab, new THREE.MeshBasicMaterial({ vertexColors: true }));
-      sprite.scale.setScalar(0.5);
-      sprite.rotation.z = -0.2;
-      sprite.position.y = 0.08;
+      const tool = isToolIcon(itemId);
+      sprite.scale.setScalar(tool ? 0.62 : 0.5);
+      sprite.rotation.z = tool ? 0.35 : -0.2;
+      sprite.position.set(tool ? 0.02 : 0, tool ? 0.12 : 0.08, 0);
       group.add(sprite);
       return group;
     }
@@ -3906,11 +3930,13 @@ export class VoxelGame {
     while (fy > 0 && !isSolid(this.getBlock(x, fy - 1, z))) fy--;
     const jitterX = (Math.random() - 0.5) * 0.3;
     const jitterZ = (Math.random() - 0.5) * 0.3;
-    const color = isItem(id) ? 0xd9c79a : BLOCKS[id]?.color ?? 0xdddddd;
     const slab = isItem(id) ? itemSlabGeometry(id) : null;
+    // items are little extruded pictures, blocks are small cubes wearing the real block textures
     const mesh = slab
       ? new THREE.Mesh(slab, new THREE.MeshBasicMaterial({ vertexColors: true }))
-      : new THREE.Mesh(this.dropGeo, new THREE.MeshLambertMaterial({ color }));
+      : BLOCKS[id]
+        ? this.makeBlockCube(id, BLOCKS[id].cross ? 0.4 : 0.3)
+        : new THREE.Mesh(this.dropGeo, new THREE.MeshLambertMaterial({ color: 0xdddddd }));
     if (slab) mesh.scale.setScalar(0.5);
     const baseY = fy + 0.3;
     mesh.position.set(x + 0.5 + jitterX, baseY, z + 0.5 + jitterZ);

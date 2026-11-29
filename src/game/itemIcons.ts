@@ -342,15 +342,88 @@ const PAINTERS: Record<number, Painter> = {
   [I.DIAMOND_CHESTPLATE]: (p) => chest(p, "#4adbd6", "#27a3a8"),
 };
 
+/* ---- tools: one shape per kind, coloured by the item's head / accent colours ---- */
+const hexOf = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
+const HANDLE = "#8a6236";
+const HANDLE_DARK = "#6a4a26";
+
+function toolPainter(kind: string, head: string, edge: string): Painter {
+  const light = shade(head, 1.3);
+  switch (kind) {
+    case "sword":
+      return (p) => {
+        p.line(6, 9, 13, 2, head, 2);
+        p.line(7, 10, 14, 3, edge, 1);
+        p.line(7, 8, 12, 3, light, 1);
+        p.px(14, 1, light);
+        p.line(4, 8, 8, 12, "#6b4a2a", 2);
+        p.line(3, 13, 6, 10, HANDLE, 2);
+        p.px(2, 14, HANDLE_DARK);
+      };
+    case "pickaxe":
+      return (p) => {
+        p.line(2, 14, 11, 5, HANDLE, 2);
+        p.line(7, 2, 14, 9, head, 2);
+        p.line(8, 1, 13, 1, edge, 1);
+        p.px(6, 3, edge);
+        p.px(14, 10, edge);
+        p.px(15, 10, edge);
+        p.line(8, 2, 12, 6, light, 1);
+      };
+    case "axe":
+      return (p) => {
+        p.line(2, 14, 11, 5, HANDLE, 2);
+        const rows: [number, number, number][] = [[2, 8, 12], [3, 8, 13], [4, 9, 14], [5, 10, 14], [6, 11, 13]];
+        for (const [y, x0, x1] of rows) p.rect(x0, y, x1 - x0 + 1, 1, head);
+        p.line(13, 3, 14, 5, edge, 1);
+        p.line(8, 2, 12, 2, light, 1);
+      };
+    case "shovel":
+      return (p) => {
+        p.line(2, 14, 10, 6, HANDLE, 2);
+        p.ellipse(12, 4, 3, 3.4, head);
+        p.rect(10, 6, 2, 2, edge);
+        p.px(11, 2, light);
+        p.px(12, 1, light);
+      };
+    default:
+      return (p) => {
+        // bow: a bent stave with a taut string
+        p.line(11, 1, 6, 3, HANDLE, 2);
+        p.line(6, 3, 3, 8, HANDLE, 2);
+        p.line(3, 8, 5, 12, HANDLE, 2);
+        p.line(5, 12, 10, 14, HANDLE, 2);
+        p.line(12, 1, 11, 14, "#e8e0cd", 1);
+        p.px(3, 7, HANDLE_DARK);
+        p.px(3, 9, HANDLE_DARK);
+      };
+  }
+}
+
+const TOOL_KINDS = new Set(["sword", "pickaxe", "axe", "shovel", "bow"]);
+
+function painterFor(id: number): Painter | null {
+  if (PAINTERS[id]) return PAINTERS[id];
+  const item = ITEMS[id];
+  if (item && TOOL_KINDS.has(item.kind)) return toolPainter(item.kind, hexOf(item.color), hexOf(item.accent));
+  return null;
+}
+
 const gridCache = new Map<number, Grid>();
 
 /** true when this item has its own pixel painter (tools keep their older tier-coloured icons) */
 export function hasPixelIcon(id: number): boolean {
-  return !!PAINTERS[id];
+  return !!painterFor(id);
+}
+
+/** true for swords, pickaxes, axes, shovels and the bow (held diagonally, larger than a food item) */
+export function isToolIcon(id: number): boolean {
+  const item = ITEMS[id];
+  return !!item && TOOL_KINDS.has(item.kind);
 }
 
 export function itemGrid(id: number): Grid | null {
-  const painter = PAINTERS[id];
+  const painter = painterFor(id);
   if (!painter) return null;
   let grid = gridCache.get(id);
   if (!grid) {
