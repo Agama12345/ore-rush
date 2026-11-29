@@ -8,12 +8,13 @@
   "scripts": {
     "copy-game": "node copy-game.mjs",
     "start": "npm run copy-game && electron .",
-    "dist:win": "npm run copy-game && electron-builder --win --x64",
+    "dist:win": "npm run copy-game && electron-builder --win --x64 --publish never",
     "dist:mac": "npm run copy-game && electron-builder --mac",
     "dist:linux": "npm run copy-game && electron-builder --linux"
   },
   "dependencies": {
-    "@xhayper/discord-rpc": "^1.5.1"
+    "@xhayper/discord-rpc": "^1.5.1",
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "38.2.0",
@@ -48,8 +49,19 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Ore-Rush-Setup-${version}.${ext}"
     },
-    "icon": "build/icon.png"
+    "icon": "build/icon.png",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Agama12345",
+        "repo": "ore-rush"
+      }
+    ],
+    "portable": {
+      "artifactName": "Ore-Rush-${version}.${ext}"
+    }
   }
 }
