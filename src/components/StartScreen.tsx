@@ -1,3 +1,4 @@
+import { BUILD } from "../buildInfo";
 import type { GameMode } from "../game/VoxelGame";
 import type { ScoreEntry } from "../types";
 import { t, type Lang } from "../game/i18n";
@@ -64,7 +65,7 @@ export default function StartScreen({
             <VoxelCube className="h-9 w-9 drop-shadow-[0_2px_0_rgba(22,40,28,0.25)]" />
             <div className="leading-none">
               <p className="font-pixel text-lg tracking-[0.06em] text-ink">ORE RUSH</p>
-              <p className="mt-1 font-pixel text-[8px] uppercase tracking-[0.22em] text-ink/50">{t("tagline")}</p>
+              <p className="mt-1 font-pixel text-[8px] uppercase tracking-[0.22em] text-ink/50">{t("tagline")} · build {BUILD}</p>
             </div>
           </div>
           <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
