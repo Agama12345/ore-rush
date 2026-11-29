@@ -12,6 +12,9 @@
     "dist:mac": "npm run copy-game && electron-builder --mac",
     "dist:linux": "npm run copy-game && electron-builder --linux"
   },
+  "dependencies": {
+    "@xhayper/discord-rpc": "^1.5.1"
+  },
   "devDependencies": {
     "electron": "38.2.0",
     "electron-builder": "26.0.12"
@@ -24,6 +27,7 @@
     },
     "files": [
       "main.js",
+      "discord.js",
       "game/**/*"
     ],
     "win": {
