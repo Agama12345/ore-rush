@@ -952,18 +952,33 @@ export class SoundEngine {
    * ===================================================================== */
 
   /** a blade or fist through the air; `power` 0..1 makes a heavier, lower, longer whoosh */
-  swing(power = 0.4) {
-    if (!this.throttle("swing", 0.14)) return;
+  /** the whoosh of a weapon (or fist) cutting the air: a sweep of noise bands that climbs in pitch, plus a body sound per weapon */
+  swing(power = 0.4, weapon: "sword" | "axe" | "fist" = "fist") {
+    if (!this.throttle("swing", 0.12)) return;
     const p = Math.min(1, Math.max(0, power));
-    this.noise(0.1 + p * 0.1, 0.1 + p * 0.07, 2300 - p * 900, "bandpass", 0, 0.9);
-    this.noise(0.08, 0.05, 5200, "highpass", 0.02);
-    this.tone(420 - p * 120, 0.09 + p * 0.05, { type: "sine", vol: 0.05, slide: 150 });
+    const v = 0.3 + p * 0.25;
+    const lo = weapon === "axe" ? 420 : 700;
+    this.noise(0.07, v, lo, "bandpass", 0, 1.3);
+    this.noise(0.08, v * 0.95, lo * 2, "bandpass", 0.035, 1.3);
+    this.noise(0.09, v * 0.8, lo * 3.6, "bandpass", 0.07, 1.5);
+    if (weapon === "sword") {
+      // thin steel "shing"
+      this.tone(2300, 0.14, { type: "triangle", vol: 0.07, slide: 4200 });
+      this.tone(3100, 0.1, { type: "sine", vol: 0.04, delay: 0.02, slide: 4800 });
+    } else if (weapon === "axe") {
+      // heavy head: a low "whoomp"
+      this.tone(170, 0.2, { type: "sine", vol: 0.26, slide: 70 });
+      this.noise(0.16, 0.18, 300, "lowpass", 0.02);
+    } else {
+      this.tone(300, 0.08, { type: "sine", vol: 0.08, slide: 160 });
+    }
   }
 
   hit(crit = false) {
     // flesh thump, bone tick and, on a critical blow, a bright ring of steel
-    this.noise(0.14, crit ? 0.32 : 0.22, 900, "lowpass");
-    this.noise(0.05, crit ? 0.2 : 0.12, 3400, "highpass", 0.005);
+    this.noise(0.14, crit ? 0.38 : 0.28, 900, "lowpass");
+    this.noise(0.07, crit ? 0.34 : 0.26, 1900, "bandpass", 0, 1.1); // the crack: carries on small speakers too
+    this.noise(0.05, crit ? 0.2 : 0.14, 3400, "highpass", 0.005);
     this.tone(crit ? 360 : 220, 0.12, { type: "triangle", vol: 0.22, slide: 95 });
     this.tone(110, 0.1, { type: "sine", vol: crit ? 0.26 : 0.18, slide: 55 });
     if (crit) {
