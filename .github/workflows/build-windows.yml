@@ -22,7 +22,14 @@ jobs:
         run: npm ci
 
       - name: Build game
+        shell: bash
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
         run: npm run build
+
+      - name: Give this build its own installer version
+        shell: bash
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('desktop/package.json'));p.version='1.0.'+process.env.GITHUB_RUN_NUMBER;fs.writeFileSync('desktop/package.json',JSON.stringify(p,null,2)+'\n')"
 
       - name: Install desktop wrapper dependencies
         working-directory: desktop
@@ -43,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(node -p "require('./desktop/package.json').version")
-          TAG="v${VERSION}-build${GITHUB_RUN_NUMBER}"
+          TAG="v${VERSION}"
           cp dist/index.html ore-rush-web.html
           gh release create "$TAG" desktop/release/*.exe ore-rush-web.html \
             --repo "$GITHUB_REPOSITORY" \
