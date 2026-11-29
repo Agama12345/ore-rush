@@ -709,18 +709,54 @@ function decorate(
 export const STRUCTURE_CELL = 100;
 export type StructureKind = "village" | "ruin" | "well";
 export const STRUCTURE_CHANCES: { kind: StructureKind; percent: number }[] = [
-  { kind: "village", percent: 45 },
-  { kind: "ruin", percent: 30 },
-  { kind: "well", percent: 25 },
+  { kind: "village", percent: 12 },
+  { kind: "ruin", percent: 40 },
+  { kind: "well", percent: 30 },
 ];
+
+/** villages are rare: each block of 10 x 10 cells (1000 x 1000 columns) holds at most this many ... */
+export const VILLAGE_CAP = 2;
+/** ... except that every village beyond the cap still gets this small chance (percent) of appearing */
+export const VILLAGE_EXTRA_PERCENT = 0.3;
+const REGION_CELLS = 10;
+
+const cellRoll = (gx: number, gz: number, seed: number) => hash2(gx * 1.37 + 0.41, gz * 2.11 + 0.73, seed + 12000) * 100;
+const villagePercent = STRUCTURE_CHANCES.find((e) => e.kind === "village")?.percent ?? 0;
+const rankCache = new Map<string, number>();
+
+/** how many village-rolling cells of the same 1000 x 1000 block have a lower roll than this one (0 = first) */
+function villageRank(gx: number, gz: number, seed: number): number {
+  const key = `${seed}|${gx}|${gz}`;
+  const cached = rankCache.get(key);
+  if (cached !== undefined) return cached;
+  const rx = Math.floor(gx / REGION_CELLS) * REGION_CELLS;
+  const rz = Math.floor(gz / REGION_CELLS) * REGION_CELLS;
+  const mine = cellRoll(gx, gz, seed);
+  let rank = 0;
+  for (let z = rz; z < rz + REGION_CELLS; z++)
+    for (let x = rx; x < rx + REGION_CELLS; x++) {
+      if ((x === gx && z === gz) || cellRoll(x, z, seed) >= villagePercent) continue;
+      const r = cellRoll(x, z, seed);
+      if (r < mine || (r === mine && (z < gz || (z === gz && x < gx)))) rank++;
+    }
+  if (rankCache.size > 4096) rankCache.clear();
+  rankCache.set(key, rank);
+  return rank;
+}
 
 /** which structure (if any) the cell wants, chosen by one seeded percent roll */
 export function structureOfCell(gx: number, gz: number, seed: number): StructureKind | null {
-  const roll = hash2(gx * 1.37 + 0.41, gz * 2.11 + 0.73, seed + 12000) * 100;
+  const roll = cellRoll(gx, gz, seed);
   let acc = 0;
   for (const entry of STRUCTURE_CHANCES) {
     acc += entry.percent;
-    if (roll < acc) return entry.kind;
+    if (roll < acc) {
+      if (entry.kind === "village" && villageRank(gx, gz, seed) >= VILLAGE_CAP) {
+        // over the cap: only a rare lucky cell still gets a third (fourth, ...) village
+        return hash2(gx * 4.9 + 1.3, gz * 6.1 + 0.9, seed + 12100) * 100 < VILLAGE_EXTRA_PERCENT ? "village" : null;
+      }
+      return entry.kind;
+    }
   }
   return null;
 }

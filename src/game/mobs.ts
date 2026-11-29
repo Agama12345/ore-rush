@@ -452,6 +452,15 @@ function limb(
   return pivot;
 }
 
+/** small decorative box added on a parent (details that make the blocky silhouette less plain) */
+function bit(parent: THREE.Object3D, w: number, h: number, d: number, tile: Tile, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, material?: THREE.Material): THREE.Mesh {
+  const mesh = box(w, h, d, { all: tile }, material ?? (parent as THREE.Object3D & { __m?: THREE.Material }).__m!);
+  mesh.position.set(x, y, z);
+  mesh.rotation.set(rx, ry, rz);
+  parent.add(mesh);
+  return mesh;
+}
+
 /* =====================================================================
  *  Mob Model Builder
  * ===================================================================== */
@@ -469,6 +478,8 @@ export function createMobModel(kind: number): MobModel {
   let height = 1.0;
   let width = 0.9;
   let setSheared: ((s: boolean) => void) | undefined;
+  const add = (parent: THREE.Object3D, w: number, h: number, d: number, tile: Tile, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) =>
+    bit(parent, w, h, d, tile, x, y, z, rx, ry, rz, material);
 
   if (kind === MOB.PIG) {
     const torso = box(0.62, 0.5, 1.0, { all: Tile.PigSkin }, material);
@@ -504,6 +515,16 @@ export function createMobModel(kind: number): MobModel {
     tail = limb(0, 0.8, -0.5, 0.06, 0.14, 0.06, { all: Tile.PigHoof }, material);
     tail.rotation.x = 0.7;
     body.add(tail);
+    // details: shoulders, belly, curled tail tip, jowls, nostrils, tusks, hoof caps
+    add(body, 0.68, 0.34, 0.4, Tile.PigSkin, 0, 0.7, 0.3);
+    add(body, 0.5, 0.1, 0.8, Tile.PigSnout, 0, 0.36, 0);
+    add(tail, 0.05, 0.05, 0.1, Tile.PigHoof, 0, -0.14, -0.04, 0.6);
+    add(headPivot, 0.4, 0.14, 0.3, Tile.PigSkin, 0, -0.18, 0.28);
+    add(headPivot, 0.05, 0.06, 0.04, Tile.PigHoof, -0.07, -0.02, 0.55);
+    add(headPivot, 0.05, 0.06, 0.04, Tile.PigHoof, 0.07, -0.02, 0.55);
+    add(headPivot, 0.04, 0.1, 0.04, Tile.Bone, -0.11, -0.12, 0.5);
+    add(headPivot, 0.04, 0.1, 0.04, Tile.Bone, 0.11, -0.12, 0.5);
+    legs.forEach((leg) => add(leg, 0.25, 0.08, 0.25, Tile.PigHoof, 0, -0.35, 0));
     height = 0.95;
     width = 0.8;
   } else if (kind === MOB.COW) {
@@ -548,6 +569,19 @@ export function createMobModel(kind: number): MobModel {
     tuft.position.y = -0.64;
     tail.add(tuft);
     body.add(tail);
+    // details: shoulder hump, neck, curved horn tips, teats, knees, hoof caps, white belly
+    add(body, 0.74, 0.3, 0.4, Tile.CowHide, 0, 1.28, 0.34);
+    add(headPivot, 0.4, 0.34, 0.3, Tile.CowHide, 0, -0.06, -0.12);
+    add(headPivot, 0.06, 0.12, 0.06, Tile.CowHorn, -0.32, 0.4, 0.12, 0, 0, 0.5);
+    add(headPivot, 0.06, 0.12, 0.06, Tile.CowHorn, 0.32, 0.4, 0.12, 0, 0, -0.5);
+    add(body, 0.05, 0.08, 0.05, Tile.CowUdder, -0.08, 0.56, -0.12);
+    add(body, 0.05, 0.08, 0.05, Tile.CowUdder, 0.08, 0.56, -0.12);
+    add(body, 0.05, 0.08, 0.05, Tile.CowUdder, -0.08, 0.56, -0.3);
+    add(body, 0.05, 0.08, 0.05, Tile.CowUdder, 0.08, 0.56, -0.3);
+    add(body, 0.6, 0.12, 0.9, Tile.Wool, 0, 0.7, 0);
+    legs.forEach((leg) => {
+      add(leg, 0.27, 0.1, 0.27, Tile.CowHoof, 0, -0.62, 0);
+    });
     height = 1.45;
     width = 0.95;
   } else if (kind === MOB.SHEEP) {
@@ -590,6 +624,14 @@ export function createMobModel(kind: number): MobModel {
     }
     tail = limb(0, 1.12, -0.56, 0.16, 0.18, 0.12, { all: Tile.Wool }, material);
     body.add(tail);
+    // details: fluffy head tuft, wool socks, belly fleece layer, dark hooves
+    add(headPivot, 0.34, 0.16, 0.3, Tile.Wool, 0, 0.3, 0.08);
+    add(headPivot, 0.3, 0.1, 0.16, Tile.SheepSkin, 0, -0.14, 0.38);
+    legs.forEach((leg) => {
+      add(leg, 0.25, 0.18, 0.25, Tile.Wool, 0, -0.1, 0);
+      add(leg, 0.22, 0.08, 0.22, Tile.PigHoof, 0, -0.56, 0);
+    });
+    add(body, 0.8, 0.3, 0.5, Tile.Wool, 0, 1.2, -0.2);
     height = 1.3;
     width = 0.9;
   } else if (kind === MOB.CHICKEN) {
@@ -630,6 +672,15 @@ export function createMobModel(kind: number): MobModel {
     tail = limb(0, 0.56, -0.24, 0.12, 0.18, 0.05, { all: Tile.Feather }, material);
     tail.rotation.x = 0.5;
     body.add(tail);
+    // details: tail fan, neck feathers, wing tips, toes, drumstick thighs
+    add(tail, 0.1, 0.2, 0.04, Tile.Feather, -0.07, -0.02, 0, 0, 0, 0.3);
+    add(tail, 0.1, 0.2, 0.04, Tile.Feather, 0.07, -0.02, 0, 0, 0, -0.3);
+    add(headPivot, 0.28, 0.1, 0.22, Tile.Feather, 0, -0.02, -0.02);
+    wings.forEach((w) => add(w, 0.04, 0.1, 0.3, Tile.Bone, 0, -0.2, 0));
+    legs.forEach((leg) => {
+      add(leg, 0.14, 0.03, 0.14, Tile.ChickenLeg, 0, -0.24, 0.05);
+      add(leg, 0.1, 0.12, 0.1, Tile.Feather, 0, -0.04, 0);
+    });
     height = 0.75;
     width = 0.5;
   } else if (kind === MOB.SKELETON) {
@@ -675,6 +726,16 @@ export function createMobModel(kind: number): MobModel {
       body.add(leg);
       legs.push(leg);
     });
+    // details: pelvis, shoulder blades, jaw, brow ridge, knee/elbow joints, foot bones
+    add(body, 0.4, 0.14, 0.22, Tile.Bone, 0, 0.74, 0);
+    add(body, 0.62, 0.1, 0.26, Tile.Bone, 0, 1.4, 0);
+    add(headPivot, 0.4, 0.08, 0.4, Tile.Bone, 0, 0.04, 0.02);
+    add(headPivot, 0.5, 0.06, 0.1, Tile.Rib, 0, 0.36, 0.26);
+    arms.forEach((arm) => add(arm, 0.2, 0.1, 0.2, Tile.Bone, 0, -0.34, 0));
+    legs.forEach((leg) => {
+      add(leg, 0.2, 0.1, 0.2, Tile.Bone, 0, -0.36, 0);
+      add(leg, 0.2, 0.06, 0.3, Tile.Bone, 0, -0.69, 0.06);
+    });
     height = 1.95;
     width = 0.6;
   } else if (kind === MOB.SPIDER) {
@@ -702,6 +763,16 @@ export function createMobModel(kind: number): MobModel {
         legs.push(leg);
       });
     });
+    // details: fangs, eye bulges, hairy back ridge, knee joints, pedipalps
+    add(headPivot, 0.07, 0.16, 0.06, Tile.Bone, -0.1, -0.2, 0.4);
+    add(headPivot, 0.07, 0.16, 0.06, Tile.Bone, 0.1, -0.2, 0.4);
+    add(headPivot, 0.09, 0.09, 0.05, Tile.SpiderFace, -0.12, 0.1, 0.42);
+    add(headPivot, 0.09, 0.09, 0.05, Tile.SpiderFace, 0.12, 0.1, 0.42);
+    add(headPivot, 0.08, 0.08, 0.2, Tile.SpiderLeg, -0.22, -0.12, 0.42);
+    add(headPivot, 0.08, 0.08, 0.2, Tile.SpiderLeg, 0.22, -0.12, 0.42);
+    add(body, 0.5, 0.12, 0.7, Tile.SpiderFur, 0, 0.84, -0.45);
+    add(body, 0.3, 0.1, 0.2, Tile.SpiderFace, 0, 0.5, -0.9);
+    legs.forEach((leg) => add(leg, 0.14, 0.14, 0.14, Tile.SpiderFur, 0, -0.36, 0));
     height = 0.9;
     width = 1.1;
   } else if (kind === MOB.CREEPER) {
@@ -729,6 +800,13 @@ export function createMobModel(kind: number): MobModel {
       body.add(foot);
       legs.push(foot);
     });
+    // details: leafy mottling bands, mossy back, thicker neck, claw tips
+    add(body, 0.54, 0.1, 0.3, Tile.CreeperFoot, 0, 0.62, 0);
+    add(body, 0.54, 0.08, 0.3, Tile.CreeperFoot, 0, 1.0, 0);
+    add(body, 0.3, 0.14, 0.28, Tile.CreeperBody, 0, 1.2, 0);
+    add(headPivot, 0.54, 0.08, 0.54, Tile.CreeperFoot, 0, 0.02, 0);
+    add(headPivot, 0.3, 0.1, 0.3, Tile.CreeperFoot, 0, 0.52, 0);
+    legs.forEach((leg) => add(leg, 0.25, 0.06, 0.25, Tile.CreeperFoot, 0, -0.33, 0));
     height = 1.7;
     width = 0.6;
   } else if (kind === MOB.VILLAGER) {
@@ -761,6 +839,13 @@ export function createMobModel(kind: number): MobModel {
       body.add(leg);
       legs.push(leg);
     });
+    // details: unibrow, hood-like shoulders, rope belt, sleeves, shoes
+    add(headPivot, 0.46, 0.08, 0.08, Tile.ZombieHair, 0, 0.42, 0.28);
+    add(body, 0.64, 0.12, 0.4, Tile.VillagerRobe, 0, 1.4, 0);
+    add(body, 0.56, 0.08, 0.36, Tile.Wood, 0, 0.84, 0);
+    add(body, 0.18, 0.22, 0.14, Tile.VillagerRobe, -0.36, 1.0, 0.2, -0.3);
+    add(body, 0.18, 0.22, 0.14, Tile.VillagerRobe, 0.36, 1.0, 0.2, -0.3);
+    legs.forEach((leg) => add(leg, 0.26, 0.1, 0.3, Tile.Shoe, 0, -0.36, 0.03));
     height = 1.95;
     width = 0.6;
   } else {
@@ -789,6 +874,18 @@ export function createMobModel(kind: number): MobModel {
       body.add(leg);
       legs.push(leg);
     });
+    // details: torn shirt hem, ragged sleeves, jaw, brow, hair clumps, shoes, hands
+    add(body, 0.54, 0.12, 0.3, Tile.Shirt, 0, 0.7, 0);
+    add(body, 0.12, 0.18, 0.3, Tile.Shirt, -0.16, 0.6, 0);
+    add(body, 0.1, 0.14, 0.3, Tile.Shirt, 0.17, 0.62, 0);
+    add(headPivot, 0.42, 0.08, 0.42, Tile.ZombieSkin, 0, 0.04, 0.04);
+    add(headPivot, 0.5, 0.06, 0.1, Tile.ZombieHair, 0, 0.44, 0.24);
+    add(headPivot, 0.14, 0.12, 0.14, Tile.ZombieHair, 0.18, 0.54, -0.1);
+    arms.forEach((arm) => {
+      add(arm, 0.28, 0.2, 0.28, Tile.Shirt, 0, -0.08, 0);
+      add(arm, 0.2, 0.1, 0.22, Tile.ZombieSkin, 0, -0.7, 0);
+    });
+    legs.forEach((leg) => add(leg, 0.28, 0.1, 0.32, Tile.Shoe, 0, -0.68, 0.04));
     height = 1.95;
     width = 0.6;
   }
