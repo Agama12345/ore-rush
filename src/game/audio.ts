@@ -509,6 +509,7 @@ export class SoundEngine {
   // Authentic Deep Minecraft Cow Moo
   cowMoo() {
     if (!this.throttle("cow_moo", 1.2)) return;
+    if (this.playSample("cow_idle", { vol: 1, jitter: 0.08 })) return;
     const variant = Math.floor(Math.random() * 3);
 
     if (variant === 0) {
@@ -577,6 +578,7 @@ export class SoundEngine {
   // Authentic Minecraft Pig Oink
   pigOink() {
     if (!this.throttle("pig_oink", 0.8)) return;
+    if (this.playSample("pig_idle", { vol: 1 })) return;
     const snorts = 2 + Math.floor(Math.random() * 2);
     for (let i = 0; i < snorts; i++) {
       const basePitch = 120 + Math.random() * 30;
@@ -600,6 +602,7 @@ export class SoundEngine {
 
   pigSqueal() {
     if (!this.throttle("pig_squeal", 0.5)) return;
+    if (this.playSample("pig_hurt", { vol: 1 })) return;
     this.vocalize({
       pitchTrack: [380, 640, 520, 330],
       duration: 0.38,
@@ -618,6 +621,7 @@ export class SoundEngine {
   // Authentic Minecraft Sheep Baa
   sheepBaa() {
     if (!this.throttle("sheep_baa", 1.2)) return;
+    if (this.playSample("sheep_idle", { vol: 1 })) return;
     const baseF = 260 + Math.random() * 40;
     this.vocalize({
       pitchTrack: [baseF, baseF * 1.18, baseF * 1.05, baseF * 0.9],
@@ -643,6 +647,7 @@ export class SoundEngine {
 
   sheepHurt() {
     if (!this.throttle("sheep_hurt", 0.5)) return;
+    if (this.playSample("sheep_idle", { vol: 1, rate: 1.3, maxDur: 0.5 })) return;
     const baseF = 340 + Math.random() * 40;
     this.vocalize({
       pitchTrack: [baseF, baseF * 1.3, baseF * 1.1],
@@ -662,6 +667,7 @@ export class SoundEngine {
   // Authentic Minecraft Chicken Cluck
   chickenCluck() {
     if (!this.throttle("chicken_cluck", 0.6)) return;
+    if (this.playSample("chicken_idle", { vol: 0.9 })) return;
     const clucks = 2 + Math.floor(Math.random() * 2);
     for (let i = 0; i < clucks; i++) {
       const f = 520 + Math.random() * 140;
@@ -684,6 +690,7 @@ export class SoundEngine {
   // Authentic Minecraft Zombie Groan
   zombieGroan() {
     if (!this.throttle("zombie_groan", 1.5)) return;
+    if (this.playSample("zombie_idle", { vol: 1 })) return;
     const baseF = 62 + Math.random() * 18;
     this.vocalize({
       pitchTrack: [baseF, baseF * 1.25, baseF * 1.15, baseF * 0.82],
@@ -709,6 +716,7 @@ export class SoundEngine {
 
   zombieHurt() {
     if (!this.throttle("zombie_hurt", 0.4)) return;
+    if (this.playSample("zombie_hurt", { vol: 1 })) return;
     const baseF = 95 + Math.random() * 20;
     this.vocalize({
       pitchTrack: [baseF * 1.4, baseF, baseF * 0.75],
@@ -728,6 +736,7 @@ export class SoundEngine {
   /** dry clicking and hissing, a spider chittering */
   spiderChitter() {
     if (!this.throttle("spider_chitter", 0.5)) return;
+    if (this.playSample("spider_idle", { vol: 0.9 })) return;
     const n = 5 + Math.floor(Math.random() * 3);
     for (let i = 0; i < n; i++) {
       const d = i * (0.045 + Math.random() * 0.02);
@@ -740,6 +749,7 @@ export class SoundEngine {
   // Skeleton rattle & bow
   skeletonRattle() {
     if (!this.throttle("skeleton_rattle", 1.0)) return;
+    if (this.playSample("skeleton_idle", { vol: 0.9 })) return;
     for (let i = 0; i < 3; i++) {
       this.tone(280 + Math.random() * 140, 0.04, {
         type: "square",
@@ -753,6 +763,12 @@ export class SoundEngine {
 
   // Creeper fuse hiss: "SSSSSSSSsssss"
   creeperHiss() {
+    // the recording is short, so chain it to cover the whole fuse
+    if (this.playSample("creeper_fuse", { vol: 1 })) {
+      this.playSample("creeper_fuse", { vol: 1, delay: 0.5 });
+      this.playSample("creeper_fuse", { vol: 1, delay: 1.0 });
+      return;
+    }
     this.noise(1.4, 0.32, 4800, "bandpass", 0, 1.2, true);
     this.noise(1.4, 0.2, 2200, "highpass", 0, 0.8, false);
   }
@@ -1270,6 +1286,7 @@ export class SoundEngine {
 
   cowHurt() {
     if (!this.throttle("cow_hurt", 0.4)) return;
+    if (this.playSample("cow_hurt", { vol: 1 })) return;
     this.vocalize({
       pitchTrack: [150, 190, 120],
       duration: 0.42,
@@ -1286,6 +1303,7 @@ export class SoundEngine {
 
   chickenSquawk() {
     if (!this.throttle("chicken_squawk", 0.3)) return;
+    if (this.playSample("chicken_hurt", { vol: 1 })) return;
     for (let i = 0; i < 3; i++) {
       this.tone(1500 + Math.random() * 500, 0.07, { type: "sawtooth", vol: 0.1, slide: -500, delay: i * 0.085 });
       this.noise(0.06, 0.05, 2800, "bandpass", i * 0.085, 3);
@@ -1294,12 +1312,14 @@ export class SoundEngine {
 
   creeperHurt() {
     if (!this.throttle("creeper_hurt", 0.35)) return;
+    if (this.playSample("creeper_fuse", { vol: 1, rate: 1.25, maxDur: 0.3 })) return;
     this.noise(0.28, 0.3, 5200, "bandpass", 0, 1.6, true);
     this.tone(330, 0.2, { type: "triangle", vol: 0.08, slide: -140 });
   }
 
   spiderHurt() {
     if (!this.throttle("spider_hurt", 0.35)) return;
+    if (this.playSample("spider_hurt", { vol: 1 })) return;
     this.noise(0.3, 0.2, 5600, "bandpass", 0, 4, true);
     this.tone(1600, 0.22, { type: "sawtooth", vol: 0.07, slide: -900 });
     this.spiderChitter();
@@ -1307,6 +1327,7 @@ export class SoundEngine {
 
   skeletonHurt() {
     if (!this.throttle("skeleton_hurt", 0.3)) return;
+    if (this.playSample("skeleton_hurt", { vol: 1 })) return;
     for (let i = 0; i < 4; i++) {
       this.tone(520 + Math.random() * 380, 0.035, { type: "square", vol: 0.1, slide: -200, delay: i * 0.035 });
       this.noise(0.03, 0.1, 4200, "highpass", i * 0.035);
@@ -1315,6 +1336,18 @@ export class SoundEngine {
 
   /** the last sound a mob makes: lower and longer than its hurt cry */
   mobDie(kind: number) {
+    const dying: { group: string; rate: number }[] = [
+      { group: "pig_hurt", rate: 0.8 },
+      { group: "sheep_idle", rate: 0.75 },
+      { group: "cow_hurt", rate: 0.8 },
+      { group: "zombie_death", rate: 1 },
+      { group: "chicken_hurt", rate: 0.9 },
+      { group: "skeleton_death", rate: 1 },
+      { group: "creeper_death", rate: 1 },
+      { group: "spider_death", rate: 1 },
+    ];
+    const d = dying[kind];
+    if (d && this.playSample(d.group, { vol: 1, rate: d.rate })) return;
     switch (kind) {
       case 0:
         this.vocalize({ pitchTrack: [420, 300, 120], duration: 0.75, formants: [{ f: 700, gain: 1.1, q: 3 }, { f: 1500, gain: 0.5, q: 4 }], volume: 0.4, throatRoughness: 0.6 });

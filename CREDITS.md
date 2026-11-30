@@ -20,3 +20,22 @@ Iwan Gabovitch / qubodup and Ogrebane (metal dig and place sounds, opengameart.o
 steveygos93 (80401, explosion).
 
 Changes: sounds are played at adjusted speed, volume and filtering.
+
+## Mob sounds
+
+Recordings taken from the VoxeLibre sound media (github.com/VoxeLibre/VoxeLibre). They were
+trimmed, converted to mono OGG and volume-adjusted.
+
+CC0: Zozzy (freesound 59245) and Bird_man (16972) - cow; evsecrets (346961) - chicken;
+Under7dude (163445) and haratman (393749) - zombie; Cribbler (381859) and spookymodem (202091) -
+skeleton; themightyglider (opengameart "simple fuse sound") and j1987 (111325) - creeper;
+Darsycho (505185) - spider.
+
+CC BY 3.0: Blender Foundation (sheep); kantouth (115113) / Baŝto (skeleton idle);
+columbia23 (395395) (spider idle, attack, death). https://creativecommons.org/licenses/by/3.0/
+
+MIT (pig sounds, from the mobs_animal / mobs_monster mods by TenPlus1):
+Copyright (c) TenPlus1. Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated files, to deal in them without restriction, including the rights to
+use, copy, modify, merge, publish, distribute, sublicense and/or sell copies, subject to this notice
+being included in all copies. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
