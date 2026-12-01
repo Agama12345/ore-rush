@@ -1780,7 +1780,15 @@ export class VoxelGame {
     this.cb.onContainer(null);
     this.refreshHandModel();
     this.emitStats(true);
-    if (!silent) this.tryLock();
+    if (!silent) {
+      this.tryLock();
+      // the browser may still be finishing the unlock from opening the table: try again a moment later
+      for (const delay of [80, 250]) {
+        window.setTimeout(() => {
+          if (!this.container && this.screen === "playing" && this.inputEnabled && document.pointerLockElement !== this.renderer.domElement) this.tryLock();
+        }, delay);
+      }
+    }
   }
 
   private slotRef(area: SlotArea, index: number): HotbarSlot | null {
