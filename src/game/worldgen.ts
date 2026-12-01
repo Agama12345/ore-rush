@@ -3,6 +3,12 @@ import { B } from "./blocks";
 export const CHUNK_SIZE = 16;
 /** how high the player may build; chunk storage only grows that tall where someone actually builds */
 export const WORLD_HEIGHT = 1000;
+/** lowest block of the world; everything from y -1 down to here is generated lazily in slabs */
+export const WORLD_MIN = -1000;
+/** layers per deep slab */
+export const SLAB_H = 64;
+/** edits of deep blocks are stored under index DEEP_BASE + (-y-1)*256 + lx + lz*16 */
+export const DEEP_BASE = 1 << 24;
 /** height of the generated terrain buffer (chunks start at this size) */
 export const GEN_HEIGHT = 256;
 export const SEA_LEVEL = 34;
@@ -260,6 +266,82 @@ function stoneVariant(wx: number, y: number, wz: number, seed: number): number {
   return B.STONE;
 }
 
+/* ---------------- The deep world: y -1 down to WORLD_MIN, generated one 64-layer slab at a time ---------------- */
+const DEEP_ORES: { id: number; peak: number; spread: number; min: number; max: number; weight: number }[] = [
+  // depth = -y
+  { id: B.COAL, peak: 10, spread: 90, min: 1, max: 400, weight: 0.7 },
+  { id: B.IRON, peak: 70, spread: 90, min: 1, max: 500, weight: 0.9 },
+  { id: B.REDSTONE, peak: 220, spread: 140, min: 20, max: 700, weight: 0.5 },
+  { id: B.LAPIS, peak: 170, spread: 110, min: 20, max: 600, weight: 0.35 },
+  { id: B.GOLD, peak: 300, spread: 170, min: 30, max: 800, weight: 0.5 },
+  { id: B.DIAMOND, peak: 480, spread: 260, min: 40, max: 950, weight: 0.45 },
+  { id: B.EMERALD, peak: 650, spread: 200, min: 200, max: 990, weight: 0.2 },
+];
+
+function deepOreAt(wx: number, y: number, wz: number, seed: number, boost: boolean): number {
+  const vein = noise3(wx * 0.55, y * 0.55, wz * 0.55, seed + 4243);
+  if (vein < (boost ? 0.87 : 0.9)) return 0;
+  const depth = -y;
+  let total = 0;
+  const weights: number[] = [];
+  for (const band of DEEP_ORES) {
+    let w = 0;
+    if (depth >= band.min && depth <= band.max) {
+      const d = (depth - band.peak) / band.spread;
+      w = band.weight * Math.exp(-0.5 * d * d);
+    }
+    weights.push(w);
+    total += w;
+  }
+  if (total <= 0) return 0;
+  let pick = hash3(wx, y, wz, seed + 90211) * total;
+  for (let i = 0; i < DEEP_ORES.length; i++) {
+    pick -= weights[i];
+    if (pick <= 0) return DEEP_ORES[i].id;
+  }
+  return 0;
+}
+
+/** one slab: layers y = -(slab*SLAB_H) - 1 down to -(slab*SLAB_H) - SLAB_H, index lx + lz*16 + layer*256 */
+export function generateDeepSlab(cx: number, cz: number, slab: number, seed: number, boost: boolean, out: Uint8Array) {
+  for (let layer = 0; layer < SLAB_H; layer++) {
+    const y = -(slab * SLAB_H + layer) - 1;
+    if (y < WORLD_MIN) continue;
+    for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+      for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+        const wx = cx * CHUNK_SIZE + lx;
+        const wz = cz * CHUNK_SIZE + lz;
+        const idx = lx + lz * CHUNK_SIZE + layer * CHUNK_SIZE * CHUNK_SIZE;
+        // unbreakable floor with a rough top
+        if (y <= WORLD_MIN + 1) {
+          out[idx] = y === WORLD_MIN || hash3(wx, y, wz, seed + 6) > 0.5 ? B.BEDROCK : B.STONE;
+          continue;
+        }
+        let id: number = stoneVariant(wx, y, wz, seed);
+        const ore = deepOreAt(wx, y, wz, seed, boost);
+        if (ore) id = ore;
+        else if (noise3(wx * 0.09, y * 0.09, wz * 0.09, seed + 809) > 0.88) id = B.GRAVEL;
+        else if (y > -120 && noise3(wx * 0.1, y * 0.12, wz * 0.1, seed + 2049) > 0.86) id = B.CLAY;
+        else if (y < -300 && noise3(wx * 0.07, y * 0.07, wz * 0.07, seed + 5151) > 0.9) id = B.OBSIDIAN;
+
+        let air = caveAt(wx, y, wz, seed, 99999);
+        // huge caverns, more of them the deeper you go
+        if (!air && y < -30) {
+          const big = noise3(wx * 0.012, y * 0.02, wz * 0.012, seed + 6161);
+          if (big > 0.8 - Math.min(0.08, -y / 12000)) air = true;
+        }
+        if (air) {
+          const sea = -380 - noise2(wx * 0.008, wz * 0.008, seed + 7171) * 220; // lava level of this region
+          const lavaPool = y <= sea || (y > -120 && lavaLakeAt(wx, y, wz, seed));
+          out[idx] = lavaPool ? B.LAVA : hash3(wx, y, wz, seed + 4142) > 0.995 ? B.COBWEB : 0;
+          continue;
+        }
+        out[idx] = id;
+      }
+    }
+  }
+}
+
 /* ---------------- Chunk generation ---------------- */
 export function generateChunk(
   cx: number,
@@ -292,7 +374,7 @@ export function generateChunk(
         let id: number;
 
         if (y <= 1) {
-          id = hash3(wx, y, wz, seed + 5) > 0.35 || y === 0 ? B.BEDROCK : B.STONE;
+          id = B.STONE; // bedrock now lies at the bottom of the deep world (y -1000)
         } else if (depth === 0) {
           if (coldMode) {
             id = height > SEA_LEVEL + 28 ? B.SNOW : B.SNOW_GRASS;

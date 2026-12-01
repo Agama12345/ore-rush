@@ -51,6 +51,10 @@ import {
   CHUNK_VOLUME,
   SEA_LEVEL,
   WORLD_HEIGHT,
+  WORLD_MIN,
+  SLAB_H,
+  DEEP_BASE,
+  generateDeepSlab,
   VILLAGE_RADIUS,
   blockIndex,
   generateChunk,
@@ -254,6 +258,9 @@ type Chunk = {
   blocks: Uint8Array;
   heights: Uint16Array;
   biomes: Uint8Array;
+  /** deep slabs (y < 0), created on demand */
+  deep: Map<number, Uint8Array>;
+  deepWin: number;
   opaque: THREE.Mesh | null;
   cutout: THREE.Mesh | null;
   water: THREE.Mesh | null;
@@ -352,6 +359,8 @@ export class VoxelGame {
   private seed = 1337;
   private chunks = new Map<string, Chunk>();
   private meshQueue: string[] = [];
+  /** lowest y that the chunk meshes include (0 = surface only) */
+  private deepWindow = 0;
   private atlasTexture: THREE.CanvasTexture;
   private opaqueMaterial: THREE.MeshBasicMaterial;
   private cutoutMaterial: THREE.MeshBasicMaterial;
@@ -978,7 +987,7 @@ export class VoxelGame {
     const tz = clamp(z, -limit, limit);
     let ty = y;
     if (ty === undefined) ty = sampleColumn(Math.floor(tx), Math.floor(tz), this.seed, this.mode === "cold").height + 3;
-    ty = clamp(ty, 3, WORLD_HEIGHT - 3);
+    ty = clamp(ty, WORLD_MIN + 3, WORLD_HEIGHT - 3);
     this.ensureChunk(Math.floor(tx / CHUNK_SIZE), Math.floor(tz / CHUNK_SIZE));
     this.player.pos.set(tx, ty, tz);
     this.player.vel.set(0, 0, 0);
@@ -1245,7 +1254,7 @@ export class VoxelGame {
     const y = replaceHit ? this.target.y : this.target.y + this.target.ny;
     const z = replaceHit ? this.target.z : this.target.z + this.target.nz;
 
-    if (y < 0 || y >= WORLD_HEIGHT) return;
+    if (y < WORLD_MIN || y >= WORLD_HEIGHT) return;
     const existing = this.getBlock(x, y, z);
     if (!isReplaceable(existing)) {
       if (!this.placeHeld) this.sfx.deny();
@@ -1342,6 +1351,8 @@ export class VoxelGame {
       blocks: new Uint8Array(CHUNK_VOLUME),
       heights: new Uint16Array(CHUNK_SIZE * CHUNK_SIZE),
       biomes: new Uint8Array(CHUNK_SIZE * CHUNK_SIZE),
+      deep: new Map(),
+      deepWin: 0,
       opaque: null,
       cutout: null,
       water: null,
@@ -1352,6 +1363,7 @@ export class VoxelGame {
     const saved = this.edits.get(key);
     if (saved) {
       saved.forEach((id, index) => {
+        if (index >= DEEP_BASE) return; // deep edits are applied when their slab is generated
         this.ensureCapacity(chunk, index);
         chunk.blocks[index] = id;
       });
@@ -1376,12 +1388,40 @@ export class VoxelGame {
     return this.chunks.get(this.key(cx, cz));
   }
 
+  /** deep slab of a chunk (y < 0); generated on first use, saved edits are applied on top */
+  private deepSlab(chunk: Chunk, slab: number): Uint8Array {
+    let arr = chunk.deep.get(slab);
+    if (!arr) {
+      arr = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE * SLAB_H);
+      generateDeepSlab(chunk.cx, chunk.cz, slab, this.seed, this.oreBoost, arr);
+      const saved = this.edits.get(this.key(chunk.cx, chunk.cz));
+      if (saved) {
+        const layerSize = CHUNK_SIZE * CHUNK_SIZE;
+        saved.forEach((id, index) => {
+          if (index < DEEP_BASE) return;
+          const k = index - DEEP_BASE;
+          const d = Math.floor(k / layerSize);
+          if (Math.floor(d / SLAB_H) === slab) arr![k - slab * SLAB_H * layerSize] = id;
+        });
+      }
+      chunk.deep.set(slab, arr);
+    }
+    return arr;
+  }
+
+  private deepBlock(chunk: Chunk, lx: number, y: number, lz: number): number {
+    const d = -y - 1;
+    const slab = Math.floor(d / SLAB_H);
+    return this.deepSlab(chunk, slab)[lx + lz * CHUNK_SIZE + (d - slab * SLAB_H) * CHUNK_SIZE * CHUNK_SIZE];
+  }
+
   getBlock(x: number, y: number, z: number): number {
-    if (y < 0 || y >= WORLD_HEIGHT) return 0;
+    if (y < WORLD_MIN || y >= WORLD_HEIGHT) return 0;
     const cx = Math.floor(x / CHUNK_SIZE);
     const cz = Math.floor(z / CHUNK_SIZE);
     const chunk = this.getChunk(cx, cz);
     if (!chunk) return 0;
+    if (y < 0) return this.deepBlock(chunk, x - cx * CHUNK_SIZE, y, z - cz * CHUNK_SIZE);
     return chunk.blocks[blockIndex(x - cx * CHUNK_SIZE, y, z - cz * CHUNK_SIZE)] ?? 0;
   }
 
@@ -1406,13 +1446,32 @@ export class VoxelGame {
   }
 
   private setBlock(x: number, y: number, z: number, id: number) {
-    if (y < 0 || y >= WORLD_HEIGHT) return;
+    if (y < WORLD_MIN || y >= WORLD_HEIGHT) return;
     const cx = Math.floor(x / CHUNK_SIZE);
     const cz = Math.floor(z / CHUNK_SIZE);
     const chunk = this.getChunk(cx, cz);
     if (!chunk) return;
     const lx = x - cx * CHUNK_SIZE;
     const lz = z - cz * CHUNK_SIZE;
+    if (y < 0) {
+      const d = -y - 1;
+      const slab = Math.floor(d / SLAB_H);
+      this.deepSlab(chunk, slab)[lx + lz * CHUNK_SIZE + (d - slab * SLAB_H) * CHUNK_SIZE * CHUNK_SIZE] = id;
+      const dKey = this.key(cx, cz);
+      let dEdits = this.edits.get(dKey);
+      if (!dEdits) this.edits.set(dKey, (dEdits = new Map()));
+      dEdits.set(DEEP_BASE + d * CHUNK_SIZE * CHUNK_SIZE + lx + lz * CHUNK_SIZE, id);
+      this.markDirty(cx, cz);
+      if (lx === 0) this.markDirty(cx - 1, cz);
+      if (lx === CHUNK_SIZE - 1) this.markDirty(cx + 1, cz);
+      if (lz === 0) this.markDirty(cx, cz - 1);
+      if (lz === CHUNK_SIZE - 1) this.markDirty(cx, cz + 1);
+      if (id === 0) {
+        this.fluidLevels.delete(`${x},${y},${z}`);
+        this.wakeFluids(x, y, z);
+      }
+      return;
+    }
     if (blockIndex(lx, y, lz) >= chunk.blocks.length) {
       if (id === 0) return;
       this.ensureCapacity(chunk, blockIndex(lx, y, lz));
@@ -2085,8 +2144,8 @@ export class VoxelGame {
   }
 
   private blockAtForMesh(chunk: Chunk, lx: number, y: number, lz: number): number {
-    if (y < 0 || y >= WORLD_HEIGHT) return 0;
-    if (lx >= 0 && lx < CHUNK_SIZE && lz >= 0 && lz < CHUNK_SIZE) return chunk.blocks[blockIndex(lx, y, lz)] ?? 0;
+    if (y < WORLD_MIN || y >= WORLD_HEIGHT) return 0;
+    if (lx >= 0 && lx < CHUNK_SIZE && lz >= 0 && lz < CHUNK_SIZE) return y < 0 ? this.deepBlock(chunk, lx, y, lz) : chunk.blocks[blockIndex(lx, y, lz)] ?? 0;
     return this.getBlock(chunk.cx * CHUNK_SIZE + lx, y, chunk.cz * CHUNK_SIZE + lz);
   }
 
@@ -2128,10 +2187,11 @@ export class VoxelGame {
     }
     maxY = Math.min(WORLD_HEIGHT - 1, maxY + 1);
 
-    for (let y = 0; y <= maxY; y++) {
+    chunk.deepWin = this.deepWindow;
+    for (let y = this.deepWindow; y <= maxY; y++) {
       for (let lz = 0; lz < CHUNK_SIZE; lz++) {
         for (let lx = 0; lx < CHUNK_SIZE; lx++) {
-          const id = chunk.blocks[blockIndex(lx, y, lz)];
+          const id = y < 0 ? this.deepBlock(chunk, lx, y, lz) : chunk.blocks[blockIndex(lx, y, lz)];
           if (!id) continue;
           const def = BLOCKS[id];
           if (!def) continue;
@@ -2350,6 +2410,11 @@ export class VoxelGame {
       });
     }
 
+    // when the player is near or below the surface, the layers under y 0 are meshed too (a window around the player)
+    const py = this.player.pos.y;
+    const win = py < 56 ? Math.max(WORLD_MIN, Math.floor((py - 56) / 16) * 16) : 0;
+    if (win !== this.deepWindow && (win === 0 || this.deepWindow === 0 || Math.abs(win - this.deepWindow) >= 16)) this.deepWindow = win;
+
     const start = performance.now();
     for (let ring = 0; ring <= rd; ring++) {
       for (let dz = -ring; dz <= ring; dz++) {
@@ -2358,6 +2423,7 @@ export class VoxelGame {
           const cx = pcx + dx;
           const cz = pcz + dz;
           const chunk = this.chunks.get(this.key(cx, cz));
+          if (chunk && chunk.meshed && !chunk.dirty && chunk.deepWin !== this.deepWindow) chunk.dirty = true;
           if (chunk && chunk.meshed && !chunk.dirty) continue;
           if (performance.now() - start > budgetMs) return;
           const target = chunk ?? this.ensureChunk(cx, cz);
@@ -3307,7 +3373,7 @@ export class VoxelGame {
         mob.vel.y = 0;
         mob.onGround = true;
       }
-      if (p.y < -5) {
+      if (p.y < WORLD_MIN - 5) {
         this.removeMob(mob);
         continue;
       }
@@ -3811,7 +3877,7 @@ export class VoxelGame {
         this.sfx.step(materialOf(ground) as Material);
       }
     }
-    if (p.pos.y < -8) {
+    if (p.pos.y < WORLD_MIN - 8) {
       this.playerDied();
       return;
     }

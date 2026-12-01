@@ -1,4 +1,2 @@
-Prawdziwe dźwięki mobów (krowa, świnia, owca, kura, zombie, szkielet, creeper, pająk)
-Nowe, realistyczne tekstury: bruk, cegły, deski, pnie, liście, rudy, lód, wełna i inne
-Powiadomienia o aktualizacji w grze: lista zmian i rozmiar pobierania
-Test aktualizacji: jeśli widzisz to okno po uruchomieniu, aktualizacja zadziałała
+Głęboki świat: można kopać aż do Y -1000 (bedrock na dnie), z jaskiniami, lawą i rudami na każdej głębokości
+Diamenty i szmaragdy są teraz głęboko pod ziemią
