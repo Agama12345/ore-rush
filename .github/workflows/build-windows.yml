@@ -58,4 +58,4 @@ jobs:
           gh release create "$TAG" desktop/release/*.exe desktop/release/*.exe.blockmap desktop/release/latest.yml ore-rush-web.html \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ore Rush ${TAG}" \
-            --notes "Pobierz plik Setup i uruchom instalator."
+            --notes-file desktop/changelog.txt

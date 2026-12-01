@@ -28,6 +28,7 @@
     },
     "files": [
       "main.js",
+      "changelog.txt",
       "game/**/*"
     ],
     "win": {

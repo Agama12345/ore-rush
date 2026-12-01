@@ -1,0 +1,4 @@
+Prawdziwe dźwięki mobów (krowa, świnia, owca, kura, zombie, szkielet, creeper, pająk)
+Nowe, realistyczne tekstury: bruk, cegły, deski, pnie, liście, rudy, lód, wełna i inne
+Powiadomienia o aktualizacji w grze: lista zmian i rozmiar pobierania
+Test aktualizacji: jeśli widzisz to okno po uruchomieniu, aktualizacja zadziałała

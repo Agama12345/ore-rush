@@ -36,25 +36,93 @@ function connectDiscord() {
 }
 
 /* Updates: the installed game downloads only the changed parts of the new version
-   (differential download from GitHub Releases), then offers a restart. */
+   (differential download from GitHub Releases), tells the player what is new and how big it is. */
+const fs = require("node:fs");
+
+function readChangelog() {
+  try {
+    return fs.readFileSync(path.join(__dirname, "changelog.txt"), "utf8").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+const mb = (bytes) => (bytes / 1048576).toFixed(1).replace(".", ",") + " MB";
+
+/* small banner drawn on top of the game page (no preload needed) */
+function showBanner(win, { title, lines = [], footer = "", progress = null, sticky = false, id = "orerush-banner" }) {
+  const payload = JSON.stringify({ title, lines, footer, progress, sticky, id });
+  win.webContents
+    .executeJavaScript(`(() => {
+      const d = ${payload};
+      let el = document.getElementById(d.id);
+      if (!el) {
+        el = document.createElement("div");
+        el.id = d.id;
+        el.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;max-width:360px;padding:14px 16px;border-radius:10px;background:rgba(18,22,30,.94);color:#f2f5f8;font:13px/1.45 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.5);border:1px solid #4aa3ff";
+        document.body.appendChild(el);
+      }
+      const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+      el.innerHTML = '<div style="font-weight:700;font-size:14px;margin-bottom:6px">' + esc(d.title) + "</div>" +
+        (d.lines.length ? '<ul style="margin:0 0 8px 18px;padding:0">' + d.lines.map((l) => "<li>" + esc(l) + "</li>").join("") + "</ul>" : "") +
+        (d.progress !== null ? '<div style="height:6px;background:#2c3544;border-radius:3px;overflow:hidden;margin:6px 0"><div style="height:100%;width:' + d.progress + '%;background:#4aa3ff"></div></div>' : "") +
+        (d.footer ? '<div style="color:#9fb0c3">' + esc(d.footer) + "</div>" : "") +
+        '<button style="margin-top:8px;padding:4px 12px;border:0;border-radius:5px;background:#4aa3ff;color:#fff;cursor:pointer" onclick="this.parentNode.remove()">OK</button>';
+      clearTimeout(el._t);
+      if (!d.sticky) el._t = setTimeout(() => el.remove(), 20000);
+    })()`)
+    .catch(() => {});
+}
+
 function setupAutoUpdate(win) {
   if (!app.isPackaged) return; // not when running from source
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 
+  const stateFile = path.join(app.getPath("userData"), "last-version.txt");
+  let last = "";
+  try { last = fs.readFileSync(stateFile, "utf8").trim(); } catch {}
+  if (last !== app.getVersion()) {
+    win.webContents.once("did-finish-load", () =>
+      setTimeout(() => showBanner(win, { title: `Zaktualizowano do wersji ${app.getVersion()}`, lines: readChangelog(), footer: "Co nowego w tej wersji", sticky: true, id: "orerush-whatsnew" }), 1500),
+    );
+  }
+  try { fs.writeFileSync(stateFile, app.getVersion()); } catch {}
+
+  autoUpdater.on("checking-for-update", () => console.log("[ORERUSH] Checking for updates"));
+  autoUpdater.on("update-not-available", () => console.log("[ORERUSH] Up to date"));
   autoUpdater.on("error", (error) => {
     console.log("[ORERUSH] Update check failed:", error && error.message);
   });
   autoUpdater.on("update-available", (info) => {
-    console.log("[ORERUSH] Downloading update", info.version);
+    const full = info.files && info.files[0] && info.files[0].size ? mb(info.files[0].size) : "?";
+    let notes = [];
+    if (typeof info.releaseNotes === "string") notes = info.releaseNotes.replace(/<[^>]+>/g, "\n").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    showBanner(win, {
+      title: `Nowa aktualizacja ${info.version}`,
+      lines: notes,
+      footer: `Pełny rozmiar wersji: ${full}. Pobieram tylko zmiany…`,
+      progress: 0,
+      sticky: true,
+      id: "orerush-update",
+    });
+  });
+  autoUpdater.on("download-progress", (p) => {
+    showBanner(win, {
+      title: "Pobieranie aktualizacji",
+      footer: `${mb(p.transferred)} z ${mb(p.total)} (do pobrania łącznie) · ${Math.round(p.percent)}%`,
+      progress: Math.round(p.percent),
+      sticky: true,
+      id: "orerush-update",
+    });
   });
   autoUpdater.on("update-downloaded", (info) => {
+    showBanner(win, { title: `Aktualizacja ${info.version} pobrana`, footer: "Uruchom grę ponownie, aby ją zainstalować.", progress: 100, sticky: true, id: "orerush-update" });
     dialog
       .showMessageBox(win, {
         type: "info",
         title: "Ore Rush",
         message: `Nowa wersja ${info.version} jest gotowa.`,
-        detail: "Uruchom ponownie grę, aby ją zainstalować. Jeśli wybierzesz „Później”, zainstaluje się po zamknięciu gry.",
+        detail: "Co nowego:\n• " + (readChangelog().join("\n• ") || "drobne poprawki") + "\n\nUruchom ponownie grę, aby ją zainstalować. Jeśli wybierzesz „Później”, zainstaluje się po zamknięciu gry.",
         buttons: ["Uruchom ponownie", "Później"],
         defaultId: 0,
         cancelId: 1,
@@ -64,7 +132,7 @@ function setupAutoUpdate(win) {
       });
   });
 
-  autoUpdater.checkForUpdates().catch(() => {});
+  win.webContents.once("did-finish-load", () => autoUpdater.checkForUpdates().catch(() => {}));
 }
 
 function createWindow() {
