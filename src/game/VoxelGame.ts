@@ -361,6 +361,8 @@ export class VoxelGame {
   private meshQueue: string[] = [];
   /** lowest y that the chunk meshes include (0 = surface only) */
   private deepWindow = 0;
+  private deepPcx = 0;
+  private deepPcz = 0;
   private atlasTexture: THREE.CanvasTexture;
   private opaqueMaterial: THREE.MeshBasicMaterial;
   private cutoutMaterial: THREE.MeshBasicMaterial;
@@ -2195,8 +2197,11 @@ export class VoxelGame {
     }
     maxY = Math.min(WORLD_HEIGHT - 1, maxY + 1);
 
-    chunk.deepWin = this.deepWindow;
-    for (let y = this.deepWindow; y <= maxY; y++) {
+    // underground only a band around the player is meshed (rock above and below is hidden anyway), and only close to him
+    const win = this.chunkDeepWin(chunk.cx, chunk.cz);
+    chunk.deepWin = win;
+    if (win < -64) maxY = Math.min(maxY, win + 112);
+    for (let y = win; y <= maxY; y++) {
       for (let lz = 0; lz < CHUNK_SIZE; lz++) {
         for (let lx = 0; lx < CHUNK_SIZE; lx++) {
           const id = y < 0 ? this.deepBlock(chunk, lx, y, lz) : chunk.blocks[blockIndex(lx, y, lz)];
@@ -2404,6 +2409,12 @@ export class VoxelGame {
   /* ------------------------------------------------------------------ */
   /*  Streaming                                                         */
   /* ------------------------------------------------------------------ */
+  /** lowest layer this chunk's mesh includes: only the few chunks around a player who is underground get deep layers */
+  private chunkDeepWin(cx: number, cz: number) {
+    if (this.deepWindow === 0) return 0;
+    return Math.max(Math.abs(cx - this.deepPcx), Math.abs(cz - this.deepPcz)) <= 4 ? this.deepWindow : 0;
+  }
+
   private updateStreaming(budgetMs: number) {
     const pcx = Math.floor(this.player.pos.x / CHUNK_SIZE);
     const pcz = Math.floor(this.player.pos.z / CHUNK_SIZE);
@@ -2420,7 +2431,9 @@ export class VoxelGame {
 
     // when the player is near or below the surface, the layers under y 0 are meshed too (a window around the player)
     const py = this.player.pos.y;
-    const win = py < 56 ? Math.max(WORLD_MIN, Math.floor((py - 56) / 16) * 16) : 0;
+    const win = py < 40 ? Math.max(WORLD_MIN, Math.floor((py - 40) / 16) * 16) : 0;
+    this.deepPcx = pcx;
+    this.deepPcz = pcz;
     if (win !== this.deepWindow && (win === 0 || this.deepWindow === 0 || Math.abs(win - this.deepWindow) >= 16)) this.deepWindow = win;
 
     const start = performance.now();
@@ -2431,7 +2444,10 @@ export class VoxelGame {
           const cx = pcx + dx;
           const cz = pcz + dz;
           const chunk = this.chunks.get(this.key(cx, cz));
-          if (chunk && chunk.meshed && !chunk.dirty && chunk.deepWin !== this.deepWindow) chunk.dirty = true;
+          if (chunk && chunk.meshed && !chunk.dirty) {
+            const want = this.chunkDeepWin(cx, cz);
+            if (chunk.deepWin !== want && (want !== 0 || this.deepWindow >= -64)) chunk.dirty = true;
+          }
           if (chunk && chunk.meshed && !chunk.dirty) continue;
           if (performance.now() - start > budgetMs) return;
           const target = chunk ?? this.ensureChunk(cx, cz);
