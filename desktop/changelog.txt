@@ -1,3 +1,1 @@
-Głęboki świat: można kopać aż do Y -1000 (bedrock na dnie), z jaskiniami, lawą i rudami na każdej głębokości
-Diamenty i szmaragdy są teraz głęboko pod ziemią
-Poprawka: mysz łapie się z powrotem po zamknięciu craftingu, pieca i skrzyni
+Mniej lagów pod ziemią: gra rysuje tylko pas świata wokół gracza i tylko w pobliskich chunkach, reszta to tylko odległy widok
