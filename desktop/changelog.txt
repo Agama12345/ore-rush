@@ -1,1 +1,2 @@
-Nowe tekstury liści zostają, reszta tekstur bez zmian
+Przywrócone poprzednie tekstury (nowe były niechciane)
+Pajęczyny nie pojawiają się już w powietrzu w głębokich jaskiniach
