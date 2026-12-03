@@ -412,9 +412,26 @@ export class VoxelGame {
   private meshQueue: string[] = [];
   /** lowest y that the chunk meshes include (0 = surface only) */
   private deepWindow = 0;
+  /** desktop app: after some frames the game checks that the canvas is not blank (white/black) and tells the launcher */
+  private gfxReadyFrames = 0;
+  private checkPictureShown() {
+    const gl = this.renderer.getContext();
+    const px = new Uint8Array(4);
+    let colourful = 0;
+    for (const [fx, fy] of [[0.2, 0.2], [0.5, 0.3], [0.8, 0.2], [0.3, 0.5], [0.7, 0.5], [0.5, 0.7], [0.2, 0.8], [0.8, 0.8]]) {
+      gl.readPixels(Math.floor(gl.drawingBufferWidth * fx), Math.floor(gl.drawingBufferHeight * fy), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (!(px[0] > 250 && px[1] > 250 && px[2] > 250) && px[3] > 0) colourful++;
+    }
+    if (colourful === 0) {
+      this.gfxReadyFrames = 0; // blank so far: look again in a second
+      return;
+    }
+    this.gfxReadyFrames = -1;
+    (window as unknown as { orerushDesktop?: { ready?: () => void } }).orerushDesktop?.ready?.();
+  }
   /* ---- Sodium-style culling: sections are drawn only when the camera can see into them through open space ---- */
   private secTopMax = 0;
-  /** Sodium-style culling: always in the browser; in the desktop app only in the Vulkan mode (picked in the launcher) */
+  /** Sodium-style culling: always in the browser; in the desktop app only in the Sodium mode (picked in the launcher) */
   private occlusion = (() => {
     try {
       if ((window as unknown as { orerushDesktop?: unknown }).orerushDesktop) return false; // decided below, once the mode is known
@@ -586,7 +603,7 @@ export class VoxelGame {
     (window as unknown as { orerushDesktop?: { getGraphics(): Promise<{ api: string }> } }).orerushDesktop
       ?.getGraphics()
       .then((g) => {
-        this.occlusion = g.api === "vulkan";
+        this.occlusion = g.api === "sodium";
       })
       .catch(() => {});
     (window as unknown as { __orerushOcc?: (on?: boolean) => unknown }).__orerushOcc = (on?: boolean) => {
@@ -4826,6 +4843,7 @@ export class VoxelGame {
     if (playing || this.screen === "menu") this.emitStats();
 
     this.renderer.render(this.scene, this.camera);
+    if (this.gfxReadyFrames >= 0 && ++this.gfxReadyFrames > 60) this.checkPictureShown();
     if (this.handRig.visible) {
       this.renderer.autoClear = false;
       this.renderer.clearDepth();

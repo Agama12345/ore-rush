@@ -140,16 +140,18 @@ function setupAutoUpdate(win) {
    GPU process starts; the game is then relaunched with it:
      d3d11  - DirectX 11, the standard mode: the whole loaded world is drawn
      d3d12  - DirectX 12 (D3D11-on-12), no limits: uncapped FPS, longer view distance
-     vulkan - Vulkan, Sodium style: only what the player can see is drawn (the game reads the mode and turns culling on)
-   If a non-default mode never finishes loading (or the GPU process crashes) the game falls back to DirectX 11. ---- */
+     sodium - Sodium style: only what the player can see is drawn (the game reads the mode and turns culling on).
+              It draws on DirectX 11: ANGLE's Vulkan backend gives a white screen in Chromium's WebGL on Windows.
+   If a non-default mode never shows a picture (or the GPU process crashes) the game falls back to DirectX 11. ---- */
 const GFX_FILE = path.join(app.getPath("userData"), "graphics.json");
 const GFX_DEFAULT = { api: "d3d11", skipLauncher: false, pending: false, fellBack: false };
-const ANGLE_BACKEND = { d3d11: "d3d11", d3d12: "d3d11on12", vulkan: "vulkan" };
+const ANGLE_BACKEND = { d3d11: "d3d11", d3d12: "d3d11on12", sodium: "d3d11" };
 const GAME_FLAG = "--orerush-game";
 
 function readGfx() {
   try {
     const saved = JSON.parse(fs.readFileSync(GFX_FILE, "utf8"));
+    if (saved.api === "vulkan") saved.api = "sodium"; // old name
     return { ...GFX_DEFAULT, ...saved, api: ANGLE_BACKEND[saved.api] ? saved.api : "d3d11" };
   } catch {
     return { ...GFX_DEFAULT };
@@ -165,11 +167,11 @@ let gfx = readGfx();
 const gamePhase = process.argv.includes(GAME_FLAG) || gfx.skipLauncher;
 if (gamePhase && gfx.pending && gfx.api !== "d3d11") gfx = { ...gfx, api: "d3d11", pending: false, fellBack: true }; // last start with this mode never finished
 const activeGfx = { ...gfx };
+let pictureShown = false;
 
 if (gamePhase) {
   writeGfx({ ...gfx, pending: gfx.api !== "d3d11" });
   app.commandLine.appendSwitch("use-angle", ANGLE_BACKEND[gfx.api]);
-  if (gfx.api === "vulkan") app.commandLine.appendSwitch("enable-features", "Vulkan");
   app.commandLine.appendSwitch("ignore-gpu-blocklist");
   app.commandLine.appendSwitch("enable-gpu-rasterization");
   if (gfx.api === "d3d12") {
@@ -190,6 +192,10 @@ ipcMain.handle("launcher:play", (_event, config) => {
   const api = config && ANGLE_BACKEND[config.api] ? config.api : "d3d11";
   writeGfx({ api, skipLauncher: !!(config && config.skipLauncher), pending: false, fellBack: false });
   relaunch([GAME_FLAG]);
+});
+ipcMain.handle("graphics:ready", () => {
+  pictureShown = true;
+  writeGfx({ ...readGfx(), api: activeGfx.api, pending: false, fellBack: activeGfx.fellBack });
 });
 ipcMain.handle("graphics:get", () => ({ api: activeGfx.api, fellBack: activeGfx.fellBack }));
 ipcMain.handle("graphics:openLauncher", () => {
@@ -254,7 +260,15 @@ function createWindow() {
 
   win.loadFile(path.join(__dirname, "game", "index.html"));
   // the game loaded fine with this backend: do not fall back next time
-  win.webContents.once("did-finish-load", () => setTimeout(() => writeGfx({ ...readGfx(), api: activeGfx.api, pending: false, fellBack: activeGfx.fellBack }), 8000));
+  // watchdog: a mode that never shows a picture (white screen) falls back to DirectX 11
+  win.webContents.once("did-finish-load", () =>
+    setTimeout(() => {
+      if (!pictureShown && activeGfx.api !== "d3d11") {
+        writeGfx({ ...GFX_DEFAULT, skipLauncher: true, fellBack: true });
+        relaunch([GAME_FLAG]);
+      }
+    }, 20000)
+  );
 
   setupAutoUpdate(win);
 }

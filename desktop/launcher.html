@@ -41,7 +41,7 @@
   const MODES = [
     { id: "d3d11", name: "DirectX 11", desc: "Standard. Gra rysuje cały załadowany świat." },
     { id: "d3d12", name: "DirectX 12", desc: "Bez ograniczeń: odblokowane FPS (bez VSync) i zasięg widzenia do 20 chunków." },
-    { id: "vulkan", name: "Vulkan", desc: "Styl Sodium: gra rysuje tylko to, co widzi gracz, nic więcej." },
+    { id: "sodium", name: "Sodium", desc: "Gra rysuje tylko to, co widzi gracz, nic więcej (na DirectX 11 – prawdziwy Vulkan daje w tej grze biały ekran)." },
   ];
   let chosen = "d3d11";
   const box = document.getElementById("modes");

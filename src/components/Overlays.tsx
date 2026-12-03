@@ -33,12 +33,12 @@ function Backdrop({ children, className = "" }: { children: ReactNode; className
 
 
 /* graphics mode of the desktop app (chosen in the launcher); the page gets window.orerushDesktop from preload.js */
-type DesktopBridge = { getGraphics(): Promise<{ api: "d3d11" | "d3d12" | "vulkan"; fellBack?: boolean }>; openLauncher(): Promise<void> };
+type DesktopBridge = { getGraphics(): Promise<{ api: "d3d11" | "d3d12" | "sodium"; fellBack?: boolean }>; openLauncher(): Promise<void> };
 const desktopBridge = (): DesktopBridge | undefined => (window as unknown as { orerushDesktop?: DesktopBridge }).orerushDesktop;
-const GRAPHICS_NAMES = { d3d11: "DirectX 11", d3d12: "DirectX 12", vulkan: "Vulkan" } as const;
+const GRAPHICS_NAMES = { d3d11: "DirectX 11", d3d12: "DirectX 12", sodium: "Sodium" } as const;
 
 function useDesktopGraphics() {
-  const [api, setApi] = useState<"d3d11" | "d3d12" | "vulkan" | null>(null);
+  const [api, setApi] = useState<"d3d11" | "d3d12" | "sodium" | null>(null);
   const [fellBack, setFellBack] = useState(false);
   useEffect(() => {
     desktopBridge()
@@ -52,7 +52,7 @@ function useDesktopGraphics() {
   return { api, fellBack };
 }
 
-function GraphicsPanel({ api, fellBack }: { api: "d3d11" | "d3d12" | "vulkan" | null; fellBack: boolean }) {
+function GraphicsPanel({ api, fellBack }: { api: "d3d11" | "d3d12" | "sodium" | null; fellBack: boolean }) {
   const bridge = desktopBridge();
   if (!bridge || !api) return null;
   return (
