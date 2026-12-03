@@ -32,65 +32,41 @@ function Backdrop({ children, className = "" }: { children: ReactNode; className
 }
 
 
-/* graphics backend picker: only in the desktop app (the page there gets window.orerushDesktop from preload.js) */
-type DesktopGraphics = { api: "d3d11" | "d3d12" | "vulkan"; unlimited: boolean; fellBack?: boolean };
-function GraphicsPanel() {
-  const bridge = (window as unknown as { orerushDesktop?: { getGraphics(): Promise<DesktopGraphics>; setGraphics(c: DesktopGraphics): Promise<void> } }).orerushDesktop;
-  const [cfg, setCfg] = useState<DesktopGraphics | null>(null);
-  const [draft, setDraft] = useState<DesktopGraphics | null>(null);
-  const [renderer, setRenderer] = useState("");
+/* graphics mode of the desktop app (chosen in the launcher); the page gets window.orerushDesktop from preload.js */
+type DesktopBridge = { getGraphics(): Promise<{ api: "d3d11" | "d3d12" | "vulkan"; fellBack?: boolean }>; openLauncher(): Promise<void> };
+const desktopBridge = (): DesktopBridge | undefined => (window as unknown as { orerushDesktop?: DesktopBridge }).orerushDesktop;
+const GRAPHICS_NAMES = { d3d11: "DirectX 11", d3d12: "DirectX 12", vulkan: "Vulkan" } as const;
+
+function useDesktopGraphics() {
+  const [api, setApi] = useState<"d3d11" | "d3d12" | "vulkan" | null>(null);
+  const [fellBack, setFellBack] = useState(false);
   useEffect(() => {
-    bridge?.getGraphics().then((c) => {
-      setCfg(c);
-      setDraft(c);
-    });
-    try {
-      const gl = document.createElement("canvas").getContext("webgl2");
-      const ext = gl?.getExtension("WEBGL_debug_renderer_info");
-      if (gl && ext) setRenderer(String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)));
-    } catch {
-      /* no info */
-    }
+    desktopBridge()
+      ?.getGraphics()
+      .then((g) => {
+        setApi(g.api);
+        setFellBack(!!g.fellBack);
+      })
+      .catch(() => {});
   }, []);
-  if (!bridge || !cfg || !draft) return null;
-  const changed = draft.api !== cfg.api || draft.unlimited !== cfg.unlimited;
-  const names: Record<DesktopGraphics["api"], string> = { d3d11: "DirectX 11", d3d12: "DirectX 12", vulkan: "Vulkan" };
+  return { api, fellBack };
+}
+
+function GraphicsPanel({ api, fellBack }: { api: "d3d11" | "d3d12" | "vulkan" | null; fellBack: boolean }) {
+  const bridge = desktopBridge();
+  if (!bridge || !api) return null;
   return (
-    <div className="mt-2 rounded-[6px] border-2 border-ink/15 bg-[#efe5c9] px-2.5 py-2">
-      <div className="flex items-center gap-2">
-        <span className="font-pixel text-[9px] uppercase tracking-[0.12em] text-ink/50">Grafika</span>
-        <div className="ml-auto grid grid-cols-3 gap-1.5">
-          {(["d3d11", "d3d12", "vulkan"] as const).map((api) => (
-            <button
-              key={api}
-              type="button"
-              onClick={() => setDraft({ ...draft, api })}
-              aria-pressed={draft.api === api}
-              className={cx(
-                "rounded-[5px] border-2 px-2 py-1 font-pixel text-[9px] uppercase tracking-[0.1em] transition",
-                draft.api === api ? "border-ink/60 bg-[#4aa83b] text-white" : "border-ink/20 bg-white/50 text-ink/60 hover:bg-white"
-              )}
-            >
-              {names[api]}
-            </button>
-          ))}
-        </div>
-      </div>
-      <label className="mt-2 flex items-center gap-2 font-pixel text-[9px] uppercase tracking-[0.1em] text-ink/60">
-        <input type="checkbox" checked={draft.unlimited} onChange={(e) => setDraft({ ...draft, unlimited: e.target.checked })} />
-        Bez limitu FPS (wyłącza VSync)
-      </label>
-      {renderer && <div className="mt-1 break-all text-[10px] text-ink/50">Teraz: {renderer}</div>}
-      {cfg.fellBack && <div className="mt-1 text-[10px] text-[#a33]">Poprzedni wybór nie działał na tym komputerze, wrócono do DirectX 11.</div>}
-      {changed && (
-        <button
-          type="button"
-          onClick={() => bridge.setGraphics(draft)}
-          className="mt-2 w-full rounded-[5px] border-2 border-ink/60 bg-[#4aa83b] px-2 py-1 font-pixel text-[9px] uppercase tracking-[0.1em] text-white"
-        >
-          Zastosuj i uruchom grę ponownie
-        </button>
-      )}
+    <div className="mt-2 flex items-center gap-2 rounded-[6px] border-2 border-ink/15 bg-[#efe5c9] px-2.5 py-2">
+      <span className="font-pixel text-[9px] uppercase tracking-[0.12em] text-ink/50">Grafika</span>
+      <span className="font-pixel text-[10px] text-ink">{GRAPHICS_NAMES[api]}</span>
+      <button
+        type="button"
+        onClick={() => bridge.openLauncher()}
+        className="ml-auto rounded-[5px] border-2 border-ink/20 bg-white/50 px-2 py-1 font-pixel text-[9px] uppercase tracking-[0.1em] text-ink/70 hover:bg-white"
+      >
+        Zmień (launcher)
+      </button>
+      {fellBack && <span className="w-full text-[10px] text-[#a33]">Poprzedni tryb nie działał, wrócono do DirectX 11.</span>}
     </div>
   );
 }
@@ -133,6 +109,10 @@ export function PauseMenu({
   onLang: (lang: Lang) => void;
   onSkin: () => void;
 }) {
+  const gfx = useDesktopGraphics();
+  useEffect(() => {
+    if (gfx.api !== "d3d12" && renderDistance > 11) onRenderDistance(11); // only the DirectX 12 mode goes above 11
+  }, [gfx.api, renderDistance, onRenderDistance]);
   const sprint = stats.mode === "sprint";
   const canSwitch = stats.mode === "survival" || stats.mode === "creative";
   const [tpX, setTpX] = useState("");
@@ -198,7 +178,7 @@ export function PauseMenu({
           <input
             type="range"
             min={3}
-            max={11}
+            max={gfx.api === "d3d12" ? 20 : 11}
             value={renderDistance}
             onChange={(e) => onRenderDistance(Number(e.target.value))}
             aria-label={t("renderDistance")}
@@ -222,7 +202,7 @@ export function PauseMenu({
           <span className="w-10 text-right font-pixel text-xs text-ink">{farView}</span>
         </label>
 
-        <GraphicsPanel />
+        <GraphicsPanel api={gfx.api} fellBack={gfx.fellBack} />
 
         {canSwitch && (
           <div className="mt-2 flex items-center gap-2 rounded-[6px] border-2 border-ink/15 bg-[#efe5c9] px-2.5 py-2">

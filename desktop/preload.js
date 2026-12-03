@@ -1,6 +1,13 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+// the game page
 contextBridge.exposeInMainWorld("orerushDesktop", {
   getGraphics: () => ipcRenderer.invoke("graphics:get"),
-  setGraphics: (config) => ipcRenderer.invoke("graphics:set", config),
+  openLauncher: () => ipcRenderer.invoke("graphics:openLauncher"),
+});
+
+// the launcher page
+contextBridge.exposeInMainWorld("orerushLauncher", {
+  get: () => ipcRenderer.invoke("launcher:get"),
+  play: (config) => ipcRenderer.invoke("launcher:play", config),
 });

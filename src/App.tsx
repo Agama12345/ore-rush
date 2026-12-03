@@ -124,7 +124,7 @@ export default function App() {
   const [touch, setTouch] = useState(detectTouch);
   const [renderDistance, setRenderDistance] = useState(() => {
     const saved = Number(read(KEY_VIEW));
-    if (Number.isFinite(saved) && saved >= 3) return Math.min(11, saved);
+    if (Number.isFinite(saved) && saved >= 3) return Math.min(20, saved);
     return detectTouch() ? 4 : 7;
   });
   const [farView, setFarView] = useState(() => {

@@ -1,2 +1,5 @@
-Renderowanie w stylu Sodium: świat podzielony na sekcje 16x16x16, rysowane jest tylko to, co gracz naprawdę widzi (ukryte jaskinie i góry są pomijane)
-Ustawienia (pauza): wybór DirectX 11 / DirectX 12 / Vulkan oraz opcja bez limitu FPS (gra sama wraca do DX11, jeśli wybrany tryb nie działa)
+Launcher przy starcie (jak w BeamNG.drive): wybierasz tryb grafiki i klikasz ZAGRAJ
+DirectX 11: standard, rysuje cały świat
+DirectX 12: bez ograniczeń, odblokowane FPS i zasięg widzenia do 20 chunków
+Vulkan: styl Sodium, rysuje tylko to, co widzi gracz
+Launcher można otworzyć ponownie z menu pauzy (Zmień launcher)
