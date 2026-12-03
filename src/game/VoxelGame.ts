@@ -261,12 +261,63 @@ type Chunk = {
   /** deep slabs (y < 0), created on demand */
   deep: Map<number, Uint8Array>;
   deepWin: number;
-  opaque: THREE.Mesh | null;
-  cutout: THREE.Mesh | null;
-  water: THREE.Mesh | null;
+  /** 16-layer sections of the mesh: each one is culled on its own (frustum + cave occlusion) */
+  secs: Map<number, ChunkSection>;
+  secTop: number;
+  secBot: number;
+  /** above secTop the chunk is open sky (true) or unmeshed rock (false) */
+  openAbove: boolean;
   dirty: boolean;
   meshed: boolean;
 };
+
+type ChunkSection = {
+  meshes: THREE.Mesh[];
+  /** conn[face] = bit mask of the faces that can be reached from that face through open (non-solid) cells */
+  conn: Uint8Array;
+  stamp: number;
+};
+
+/** the section used for empty sky: everything is connected, nothing to draw */
+const OPEN_SECTION: ChunkSection = { meshes: [], conn: new Uint8Array([63, 63, 63, 63, 63, 63]), stamp: 0 };
+
+/** flood fills the open cells of a 16x16x16 section and records which of its six faces see each other */
+function computeSectionConn(grid: Uint8Array): Uint8Array {
+  const conn = new Uint8Array(6);
+  let open = 0;
+  for (let i = 0; i < 4096; i++) open += grid[i];
+  if (open === 4096) return new Uint8Array([63, 63, 63, 63, 63, 63]);
+  if (open === 0) return conn;
+  const seen = new Uint8Array(4096);
+  const stack = new Uint16Array(4096);
+  for (let start = 0; start < 4096; start++) {
+    if (!grid[start] || seen[start]) continue;
+    let sp = 0;
+    let mask = 0;
+    stack[sp++] = start;
+    seen[start] = 1;
+    while (sp > 0) {
+      const c = stack[--sp];
+      const x = c & 15;
+      const z = (c >> 4) & 15;
+      const y = c >> 8;
+      if (x === 0) mask |= 1;
+      else if (x === 15) mask |= 2;
+      if (y === 0) mask |= 4;
+      else if (y === 15) mask |= 8;
+      if (z === 0) mask |= 16;
+      else if (z === 15) mask |= 32;
+      if (x > 0 && grid[c - 1] && !seen[c - 1]) { seen[c - 1] = 1; stack[sp++] = c - 1; }
+      if (x < 15 && grid[c + 1] && !seen[c + 1]) { seen[c + 1] = 1; stack[sp++] = c + 1; }
+      if (z > 0 && grid[c - 16] && !seen[c - 16]) { seen[c - 16] = 1; stack[sp++] = c - 16; }
+      if (z < 15 && grid[c + 16] && !seen[c + 16]) { seen[c + 16] = 1; stack[sp++] = c + 16; }
+      if (y > 0 && grid[c - 256] && !seen[c - 256]) { seen[c - 256] = 1; stack[sp++] = c - 256; }
+      if (y < 15 && grid[c + 256] && !seen[c + 256]) { seen[c + 256] = 1; stack[sp++] = c + 256; }
+    }
+    for (let f = 0; f < 6; f++) if (mask & (1 << f)) conn[f] |= mask;
+  }
+  return conn;
+}
 
 type Particle = {
   pos: THREE.Vector3;
@@ -361,6 +412,23 @@ export class VoxelGame {
   private meshQueue: string[] = [];
   /** lowest y that the chunk meshes include (0 = surface only) */
   private deepWindow = 0;
+  /* ---- Sodium-style culling: sections are drawn only when the camera can see into them through open space ---- */
+  private secTopMax = 0;
+  private occlusion = (() => {
+    try {
+      return !location.hash.includes("noocc") && localStorage.getItem("orerush.occlusion") !== "0";
+    } catch {
+      return true;
+    }
+  })();
+  private occFrame = 0;
+  private occStamp = 0;
+  private occCulling = false;
+  private occFrustum = new THREE.Frustum();
+  private occMatrix = new THREE.Matrix4();
+  private occBox = new THREE.Box3();
+  private occVisited = new Map<number, number>();
+  occStats = { visible: 0, total: 0 };
   private deepPcx = 0;
   private deepPcz = 0;
   private atlasTexture: THREE.CanvasTexture;
@@ -513,6 +581,10 @@ export class VoxelGame {
   private menuAngle = 0;
 
   constructor(container: HTMLElement, cb: GameCallbacks, sfx: SoundEngine) {
+    (window as unknown as { __orerushOcc?: (on?: boolean) => unknown }).__orerushOcc = (on?: boolean) => {
+      if (typeof on === "boolean") this.occlusion = on;
+      return this.occStats;
+    };
     this.host = container;
     this.cb = cb;
     this.sfx = sfx;
@@ -1355,9 +1427,10 @@ export class VoxelGame {
       biomes: new Uint8Array(CHUNK_SIZE * CHUNK_SIZE),
       deep: new Map(),
       deepWin: 0,
-      opaque: null,
-      cutout: null,
-      water: null,
+      secs: new Map(),
+      secTop: 0,
+      secBot: 0,
+      openAbove: true,
       dirty: true,
       meshed: false,
     };
@@ -2142,14 +2215,13 @@ export class VoxelGame {
   /*  Meshing                                                           */
   /* ------------------------------------------------------------------ */
   private disposeChunkMeshes(chunk: Chunk) {
-    (["opaque", "cutout", "water"] as const).forEach((keyName) => {
-      const mesh = chunk[keyName];
-      if (mesh) {
+    chunk.secs.forEach((sec) => {
+      for (const mesh of sec.meshes) {
         this.worldGroup.remove(mesh);
         mesh.geometry.dispose();
-        chunk[keyName] = null;
       }
     });
+    chunk.secs.clear();
     chunk.meshed = false;
   }
 
@@ -2177,11 +2249,9 @@ export class VoxelGame {
   private buildChunkMesh(chunk: Chunk) {
     this.disposeChunkMeshes(chunk);
 
-    const buffers = {
-      opaque: { pos: [] as number[], uv: [] as number[], col: [] as number[], idx: [] as number[], count: 0 },
-      cutout: { pos: [] as number[], uv: [] as number[], col: [] as number[], idx: [] as number[], count: 0 },
-      water: { pos: [] as number[], uv: [] as number[], col: [] as number[], idx: [] as number[], count: 0 },
-    };
+    const newBuf = () => ({ pos: [] as number[], uv: [] as number[], col: [] as number[], idx: [] as number[], count: 0 });
+    const secBuffers = new Map<number, { opaque: ReturnType<typeof newBuf>; cutout: ReturnType<typeof newBuf>; water: ReturnType<typeof newBuf> }>();
+    const secGrids = new Map<number, Uint8Array>(); // 1 = open cell (air, glass, leaves, water...), for the cave-culling graph
 
     const originX = chunk.cx * CHUNK_SIZE;
     const originZ = chunk.cz * CHUNK_SIZE;
@@ -2201,10 +2271,19 @@ export class VoxelGame {
     const win = this.chunkDeepWin(chunk.cx, chunk.cz);
     chunk.deepWin = win;
     if (win < -64) maxY = Math.min(maxY, win + 112);
+    const botSy = Math.floor(win / 16);
+    const topSy = Math.floor(maxY / 16);
+    for (let sy = botSy; sy <= topSy; sy++) secGrids.set(sy, new Uint8Array(4096).fill(1));
     for (let y = win; y <= maxY; y++) {
+      const sy = Math.floor(y / 16);
+      let buffers = secBuffers.get(sy);
+      if (!buffers) secBuffers.set(sy, (buffers = { opaque: newBuf(), cutout: newBuf(), water: newBuf() }));
+      const grid = secGrids.get(sy)!;
+      const gridBase = (y - sy * 16) * 256;
       for (let lz = 0; lz < CHUNK_SIZE; lz++) {
         for (let lx = 0; lx < CHUNK_SIZE; lx++) {
           const id = y < 0 ? this.deepBlock(chunk, lx, y, lz) : chunk.blocks[blockIndex(lx, y, lz)];
+          grid[gridBase + lz * 16 + lx] = !id || isTransparent(id) ? 1 : 0;
           if (!id) continue;
           const def = BLOCKS[id];
           if (!def) continue;
@@ -2384,7 +2463,7 @@ export class VoxelGame {
       }
     }
 
-    const build = (data: typeof buffers.opaque, material: THREE.Material, renderOrder: number) => {
+    const build = (data: ReturnType<typeof newBuf>, material: THREE.Material, renderOrder: number) => {
       if (!data.pos.length) return null;
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.Float32BufferAttribute(data.pos, 3));
@@ -2399,9 +2478,21 @@ export class VoxelGame {
       return mesh;
     };
 
-    chunk.opaque = build(buffers.opaque, this.opaqueMaterial, 0);
-    chunk.cutout = build(buffers.cutout, this.cutoutMaterial, 1);
-    chunk.water = build(buffers.water, this.waterMaterial, 2);
+    for (let sy = botSy; sy <= topSy; sy++) {
+      const b = secBuffers.get(sy);
+      const meshes: THREE.Mesh[] = [];
+      if (b) {
+        const opaque = build(b.opaque, this.opaqueMaterial, 0);
+        const cutout = build(b.cutout, this.cutoutMaterial, 1);
+        const water = build(b.water, this.waterMaterial, 2);
+        for (const m of [opaque, cutout, water]) if (m) meshes.push(m);
+      }
+      chunk.secs.set(sy, { meshes, conn: computeSectionConn(secGrids.get(sy)!), stamp: 0 });
+    }
+    chunk.secBot = botSy;
+    chunk.secTop = topSy;
+    chunk.openAbove = win >= -64;
+    if (topSy > this.secTopMax) this.secTopMax = topSy;
     chunk.dirty = false;
     chunk.meshed = true;
   }
@@ -2474,6 +2565,103 @@ export class VoxelGame {
       const chunk = this.chunks.get(key);
       if (chunk && chunk.dirty) this.buildChunkMesh(chunk);
     }
+  }
+
+  /** breadth-first walk through the section graph starting at the camera: a neighbour is reached only through
+      open space, so sections hidden behind rock (caves, mountains, the whole underground) are not drawn at all */
+  private updateOcclusion() {
+    const showAll = () => {
+      if (!this.occCulling) return;
+      this.occCulling = false;
+      this.chunks.forEach((c) => c.secs.forEach((sec) => sec.meshes.forEach((m) => (m.visible = true))));
+    };
+    if (!this.occlusion) return showAll();
+    const cam = this.camera.position;
+    const ccx = Math.floor(cam.x / CHUNK_SIZE);
+    const ccz = Math.floor(cam.z / CHUNK_SIZE);
+    const csy = Math.floor(cam.y / 16);
+    const camChunk = this.chunks.get(this.key(ccx, ccz));
+    if (!camChunk || !camChunk.meshed || csy > this.secTopMax || csy < camChunk.secBot) return showAll();
+
+    this.camera.updateMatrixWorld();
+    this.occMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this.occFrustum.setFromProjectionMatrix(this.occMatrix);
+    const stamp = ++this.occStamp;
+    const visited = this.occVisited;
+    visited.clear();
+    const pack = (cx: number, cz: number, sy: number) => ((cx + 2048) * 4096 + (cz + 2048)) * 128 + (sy + 64);
+    const secOf = (cx: number, cz: number, sy: number): ChunkSection | null => {
+      const ch = this.chunks.get(this.key(cx, cz));
+      if (!ch || !ch.meshed) return null;
+      const sec = ch.secs.get(sy);
+      if (sec) return sec;
+      return sy > ch.secTop && ch.openAbove ? OPEN_SECTION : null;
+    };
+    if (!secOf(ccx, ccz, csy)) return showAll(); // camera outside the meshed range: draw everything
+    const camId = this.getBlock(Math.floor(cam.x), Math.floor(cam.y), Math.floor(cam.z));
+    if (camId && !isTransparent(camId)) return showAll(); // camera inside a solid block (teleport, glitch): no culling
+    const DX = [-1, 1, 0, 0, 0, 0];
+    const DY = [0, 0, -1, 1, 0, 0];
+    const DZ = [0, 0, 0, 0, -1, 1];
+
+    const qx: number[] = [ccx];
+    const qy: number[] = [csy];
+    const qz: number[] = [ccz];
+    const qf: number[] = [-1];
+    visited.set(pack(ccx, ccz, csy), 64);
+    const startSec = camChunk.secs.get(csy);
+    if (startSec) startSec.stamp = stamp;
+    let reached = 1;
+    for (let head = 0; head < qx.length; head++) {
+      const cx = qx[head];
+      const sy = qy[head];
+      const cz = qz[head];
+      const face = qf[head];
+      const sec = secOf(cx, cz, sy);
+      if (!sec) continue;
+      for (let d = 0; d < 6; d++) {
+        if (face >= 0 && !(sec.conn[face] & (1 << d))) continue;
+        const nx = cx + DX[d];
+        const ny = sy + DY[d];
+        const nz = cz + DZ[d];
+        if (ny < -64 || ny > 63) continue;
+        const nsec = secOf(nx, nz, ny);
+        if (!nsec) continue;
+        const nk = pack(nx, nz, ny);
+        const entry = 1 << (d ^ 1);
+        const state = visited.get(nk) ?? 0;
+        if (state & entry) continue;
+        if (!(state & 192)) {
+          // first time this section is looked at: is it inside the view at all?
+          this.occBox.min.set(nx * CHUNK_SIZE, ny * 16, nz * CHUNK_SIZE);
+          this.occBox.max.set(nx * CHUNK_SIZE + CHUNK_SIZE, ny * 16 + 16, nz * CHUNK_SIZE + CHUNK_SIZE);
+          visited.set(nk, state | (this.occFrustum.intersectsBox(this.occBox) ? 64 : 128));
+        }
+        const now = visited.get(nk)!;
+        if (now & 128) continue;
+        visited.set(nk, now | entry);
+        if (nsec.stamp !== stamp) {
+          nsec.stamp = stamp;
+          reached++;
+        }
+        qx.push(nx);
+        qy.push(ny);
+        qz.push(nz);
+        qf.push(d ^ 1);
+      }
+    }
+
+    let total = 0;
+    this.chunks.forEach((c) =>
+      c.secs.forEach((sec) => {
+        const show = sec.stamp === stamp;
+        for (const m of sec.meshes) m.visible = show;
+        if (sec.meshes.length) total++;
+      })
+    );
+    this.occCulling = true;
+    this.occStats.visible = reached;
+    this.occStats.total = total;
   }
 
   /** the horizon terrain is hidden only where real chunks are already meshed, so there are never gaps */
@@ -4626,6 +4814,7 @@ export class VoxelGame {
 
     this.updateStreaming(this.screen === "playing" ? (this.isTouch ? 5 : 7) : 9);
     this.updateFar(dt);
+    if ((this.occFrame++ & 1) === 0) this.updateOcclusion();
     if (playing || this.screen === "menu") this.emitStats();
 
     this.renderer.render(this.scene, this.camera);

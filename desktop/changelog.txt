@@ -1,2 +1,2 @@
-Przywrócone poprzednie tekstury (nowe były niechciane)
-Pajęczyny nie pojawiają się już w powietrzu w głębokich jaskiniach
+Renderowanie w stylu Sodium: świat podzielony na sekcje 16x16x16, rysowane jest tylko to, co gracz naprawdę widzi (ukryte jaskinie i góry są pomijane)
+Ustawienia (pauza): wybór DirectX 11 / DirectX 12 / Vulkan oraz opcja bez limitu FPS (gra sama wraca do DX11, jeśli wybrany tryb nie działa)
