@@ -2449,7 +2449,8 @@ export class VoxelGame {
             if (chunk.deepWin !== want && (want !== 0 || this.deepWindow >= -64)) chunk.dirty = true;
           }
           if (chunk && chunk.meshed && !chunk.dirty) continue;
-          if (performance.now() - start > budgetMs) return;
+          // the chunks right around the player always get built at once, so falling or digging down never shows holes
+          if (ring > 1 && performance.now() - start > budgetMs) return;
           const target = chunk ?? this.ensureChunk(cx, cz);
           const neighbours: [number, number][] = [
             [cx + 1, cz],

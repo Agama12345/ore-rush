@@ -1,1 +1,3 @@
-Mniej lagów pod ziemią: gra rysuje tylko pas świata wokół gracza i tylko w pobliskich chunkach, reszta to tylko odległy widok
+Przywrócone poprzednie tekstury (bez nowych)
+Pajęczyny nie wiszą już w powietrzu w głębokich jaskiniach
+Szybsze ładowanie świata pod graczem przy kopaniu i spadaniu na dół

@@ -333,7 +333,7 @@ export function generateDeepSlab(cx: number, cz: number, slab: number, seed: num
         if (air) {
           const sea = -380 - noise2(wx * 0.008, wz * 0.008, seed + 7171) * 220; // lava level of this region
           const lavaPool = y <= sea || (y > -120 && lavaLakeAt(wx, y, wz, seed));
-          out[idx] = lavaPool ? B.LAVA : hash3(wx, y, wz, seed + 4142) > 0.995 ? B.COBWEB : 0;
+          out[idx] = lavaPool ? B.LAVA : 0; // no webs here: they would float in the air
           continue;
         }
         out[idx] = id;
