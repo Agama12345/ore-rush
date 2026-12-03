@@ -1,5 +1,2 @@
-Launcher przy starcie (jak w BeamNG.drive): wybierasz tryb grafiki i klikasz ZAGRAJ
-DirectX 11: standard, rysuje cały świat
-DirectX 12: bez ograniczeń, odblokowane FPS i zasięg widzenia do 20 chunków
-Vulkan: styl Sodium, rysuje tylko to, co widzi gracz
-Launcher można otworzyć ponownie z menu pauzy (Zmień launcher)
+Naprawiony biały ekran: prawdziwy Vulkan nie działa w tej grze, więc tryb nazywa się teraz Sodium i rysuje na DirectX 11
+Jeśli wybrany tryb nie pokaże obrazu w 20 sekund, gra sama wraca do DirectX 11
