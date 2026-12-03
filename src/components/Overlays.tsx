@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { FlashData, PopupData, ScoreEntry } from "../types";
 import type { PublicStats, RunSummary } from "../game/VoxelGame";
 import { B } from "../game/blocks";
@@ -27,6 +27,70 @@ function Backdrop({ children, className = "" }: { children: ReactNode; className
   return (
     <div className={cx("absolute inset-0 z-40 flex items-center justify-center overflow-y-auto bg-[#0d1a13]/65 p-3 backdrop-blur-[3px] sm:p-6", className)}>
       <div className="modal-in my-auto w-full max-w-lg">{children}</div>
+    </div>
+  );
+}
+
+
+/* graphics backend picker: only in the desktop app (the page there gets window.orerushDesktop from preload.js) */
+type DesktopGraphics = { api: "d3d11" | "d3d12" | "vulkan"; unlimited: boolean; fellBack?: boolean };
+function GraphicsPanel() {
+  const bridge = (window as unknown as { orerushDesktop?: { getGraphics(): Promise<DesktopGraphics>; setGraphics(c: DesktopGraphics): Promise<void> } }).orerushDesktop;
+  const [cfg, setCfg] = useState<DesktopGraphics | null>(null);
+  const [draft, setDraft] = useState<DesktopGraphics | null>(null);
+  const [renderer, setRenderer] = useState("");
+  useEffect(() => {
+    bridge?.getGraphics().then((c) => {
+      setCfg(c);
+      setDraft(c);
+    });
+    try {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      const ext = gl?.getExtension("WEBGL_debug_renderer_info");
+      if (gl && ext) setRenderer(String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)));
+    } catch {
+      /* no info */
+    }
+  }, []);
+  if (!bridge || !cfg || !draft) return null;
+  const changed = draft.api !== cfg.api || draft.unlimited !== cfg.unlimited;
+  const names: Record<DesktopGraphics["api"], string> = { d3d11: "DirectX 11", d3d12: "DirectX 12", vulkan: "Vulkan" };
+  return (
+    <div className="mt-2 rounded-[6px] border-2 border-ink/15 bg-[#efe5c9] px-2.5 py-2">
+      <div className="flex items-center gap-2">
+        <span className="font-pixel text-[9px] uppercase tracking-[0.12em] text-ink/50">Grafika</span>
+        <div className="ml-auto grid grid-cols-3 gap-1.5">
+          {(["d3d11", "d3d12", "vulkan"] as const).map((api) => (
+            <button
+              key={api}
+              type="button"
+              onClick={() => setDraft({ ...draft, api })}
+              aria-pressed={draft.api === api}
+              className={cx(
+                "rounded-[5px] border-2 px-2 py-1 font-pixel text-[9px] uppercase tracking-[0.1em] transition",
+                draft.api === api ? "border-ink/60 bg-[#4aa83b] text-white" : "border-ink/20 bg-white/50 text-ink/60 hover:bg-white"
+              )}
+            >
+              {names[api]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="mt-2 flex items-center gap-2 font-pixel text-[9px] uppercase tracking-[0.1em] text-ink/60">
+        <input type="checkbox" checked={draft.unlimited} onChange={(e) => setDraft({ ...draft, unlimited: e.target.checked })} />
+        Bez limitu FPS (wyłącza VSync)
+      </label>
+      {renderer && <div className="mt-1 break-all text-[10px] text-ink/50">Teraz: {renderer}</div>}
+      {cfg.fellBack && <div className="mt-1 text-[10px] text-[#a33]">Poprzedni wybór nie działał na tym komputerze, wrócono do DirectX 11.</div>}
+      {changed && (
+        <button
+          type="button"
+          onClick={() => bridge.setGraphics(draft)}
+          className="mt-2 w-full rounded-[5px] border-2 border-ink/60 bg-[#4aa83b] px-2 py-1 font-pixel text-[9px] uppercase tracking-[0.1em] text-white"
+        >
+          Zastosuj i uruchom grę ponownie
+        </button>
+      )}
     </div>
   );
 }
@@ -157,6 +221,8 @@ export function PauseMenu({
           />
           <span className="w-10 text-right font-pixel text-xs text-ink">{farView}</span>
         </label>
+
+        <GraphicsPanel />
 
         {canSwitch && (
           <div className="mt-2 flex items-center gap-2 rounded-[6px] border-2 border-ink/15 bg-[#efe5c9] px-2.5 py-2">

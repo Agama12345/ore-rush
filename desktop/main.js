@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Menu, dialog } = require("electron");
+const { app, BrowserWindow, shell, Menu, dialog, ipcMain } = require("electron");
 const path = require("node:path");
 const { Client } = require("@xhayper/discord-rpc");
 const { autoUpdater } = require("electron-updater");
@@ -135,6 +135,56 @@ function setupAutoUpdate(win) {
   win.webContents.once("did-finish-load", () => autoUpdater.checkForUpdates().catch(() => {}));
 }
 
+/* ---- Graphics backend. The game draws with WebGL, which Chromium runs on top of ANGLE; ANGLE can talk to
+   DirectX 11 (default), DirectX 12 (via the D3D11-on-12 layer) or Vulkan. The choice is read before the GPU
+   process starts, so changing it restarts the game. If the game never finishes loading with a non-default
+   backend (or the GPU process crashes), it falls back to DirectX 11 by itself. ---- */
+const GFX_FILE = path.join(app.getPath("userData"), "graphics.json");
+const GFX_DEFAULT = { api: "d3d11", unlimited: false, pending: false, fellBack: false };
+const ANGLE_BACKEND = { d3d11: "d3d11", d3d12: "d3d11on12", vulkan: "vulkan" };
+
+function readGfx() {
+  try {
+    return { ...GFX_DEFAULT, ...JSON.parse(fs.readFileSync(GFX_FILE, "utf8")) };
+  } catch {
+    return { ...GFX_DEFAULT };
+  }
+}
+function writeGfx(config) {
+  try {
+    fs.writeFileSync(GFX_FILE, JSON.stringify(config));
+  } catch {}
+}
+
+let gfx = readGfx();
+if (gfx.pending && gfx.api !== "d3d11") gfx = { ...GFX_DEFAULT, fellBack: true }; // the last start with this backend never finished
+const activeGfx = { ...gfx };
+writeGfx({ ...gfx, pending: true });
+
+app.commandLine.appendSwitch("use-angle", ANGLE_BACKEND[gfx.api] || "d3d11");
+if (gfx.api === "vulkan") app.commandLine.appendSwitch("enable-features", "Vulkan");
+app.commandLine.appendSwitch("ignore-gpu-blocklist");
+app.commandLine.appendSwitch("enable-gpu-rasterization");
+if (gfx.unlimited) {
+  app.commandLine.appendSwitch("disable-frame-rate-limit");
+  app.commandLine.appendSwitch("disable-gpu-vsync");
+}
+
+ipcMain.handle("graphics:get", () => ({ api: activeGfx.api, unlimited: activeGfx.unlimited, fellBack: activeGfx.fellBack }));
+ipcMain.handle("graphics:set", (_event, config) => {
+  const api = config && ANGLE_BACKEND[config.api] ? config.api : "d3d11";
+  writeGfx({ api, unlimited: !!(config && config.unlimited), pending: api !== "d3d11", fellBack: false });
+  app.relaunch();
+  app.exit(0);
+});
+app.on("child-process-gone", (_event, details) => {
+  if (details.type === "GPU" && activeGfx.api !== "d3d11" && details.reason !== "clean-exit") {
+    writeGfx({ ...GFX_DEFAULT, fellBack: true });
+    app.relaunch();
+    app.exit(0);
+  }
+});
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -149,6 +199,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: path.join(__dirname, "preload.js"),
       spellcheck: false,
     },
   });
@@ -163,6 +214,8 @@ function createWindow() {
   win.webContents.on("will-navigate", (event) => event.preventDefault());
 
   win.loadFile(path.join(__dirname, "game", "index.html"));
+  // the game loaded fine with this backend: do not fall back next time
+  win.webContents.once("did-finish-load", () => setTimeout(() => writeGfx({ ...activeGfx, pending: false }), 8000));
 
   setupAutoUpdate(win);
 }
