@@ -1364,6 +1364,33 @@ export function atlasUV(px: number, py: number): [number, number] {
   return [px / ATLAS_SIZE, 1 - py / ATLAS_SIZE];
 }
 
+/* leaves keep the layered foliage look from the second realism pass */
+const rgbOf = (hex: string): RGB => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+const lum = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f];
+/* leaves: layered foliage, holes only on the silhouette edge, bright tips */
+const leavesReal = (base: string, seed: number, holes = 0.18): Painter => (ctx, ox, oy, rnd) => {
+  const c = rgbOf(base);
+  const g = fbmTile(seed);
+  for (let y = 0; y < 16; y++)
+    for (let x = 0; x < 16; x++) {
+      const edge = x === 0 || y === 0 || x === 15 || y === 15;
+      if (rnd() < (edge ? holes * 2.2 : holes * 0.6)) continue;
+      const v = g[y * 16 + x];
+      const f = 0.62 + 0.8 * v + (rnd() - 0.5) * 0.2;
+      px(ctx, ox, oy, x, y, rgbHex(lum(c, f)));
+    }
+};
+
+PAINTERS[T.LEAVES] = leavesPainter(["#356b30", "#3f7c37", "#2c5c2a", "#4a8a3e"], "#224a21", "#579b45");
+PAINTERS[T.BIRCH_LEAVES] = leavesPainter(["#5f9444", "#6aa14c", "#538739", "#74ad56"], "#3f6c2f", "#8cc269");
+PAINTERS[T.SPRUCE_LEAVES] = spruceLeaves;
+PAINTERS[T.JUNGLE_LEAVES] = leavesPainter(["#2f7a28", "#3a8c30", "#246620"], "#1a4a16", "#4caa3a");
+PAINTERS[T.ACACIA_LEAVES] = leavesPainter(["#97a51d", "#a8b428", "#88961a"], "#5a6410", "#c4d44a");
+PAINTERS[T.LEAVES] = leavesReal("#47892f", 981);
+PAINTERS[T.BIRCH_LEAVES] = leavesReal("#6ba24c", 983);
+PAINTERS[T.SPRUCE_LEAVES] = leavesReal("#2d5f38", 985, 0.14);
+PAINTERS[T.JUNGLE_LEAVES] = leavesReal("#2f8a28", 987);
+
 function paintAtlas(): Atlas {
   const canvas = document.createElement("canvas");
   canvas.width = ATLAS_SIZE;

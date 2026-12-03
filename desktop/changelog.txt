@@ -1,3 +1,1 @@
-Przywrócone poprzednie tekstury (bez nowych)
-Pajęczyny nie wiszą już w powietrzu w głębokich jaskiniach
-Szybsze ładowanie świata pod graczem przy kopaniu i spadaniu na dół
+Nowe tekstury liści zostają, reszta tekstur bez zmian
