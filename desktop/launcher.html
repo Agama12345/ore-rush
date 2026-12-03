@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+<title>Ore Rush</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; background: radial-gradient(circle at 30% 0%, #26364f 0%, #12161e 60%); color: #eef2f7; font: 14px/1.4 system-ui, "Segoe UI", sans-serif; display: flex; flex-direction: column; padding: 26px 30px; user-select: none; }
+  h1 { margin: 0; font-size: 28px; letter-spacing: .06em; }
+  h1 span { color: #5bd34a; }
+  .sub { color: #8fa1b8; margin: 2px 0 18px; font-size: 12px; }
+  .label { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #8fa1b8; margin-bottom: 8px; }
+  .modes { display: grid; gap: 8px; }
+  .mode { display: flex; gap: 12px; align-items: center; padding: 11px 14px; border: 2px solid #2b374a; border-radius: 9px; background: #182030; cursor: pointer; transition: .12s; }
+  .mode:hover { border-color: #46597a; }
+  .mode.on { border-color: #5bd34a; background: #1c2a2a; }
+  .dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #5a6b86; flex: none; }
+  .mode.on .dot { border-color: #5bd34a; background: #5bd34a; box-shadow: inset 0 0 0 3px #1c2a2a; }
+  .name { font-weight: 700; font-size: 15px; }
+  .desc { color: #9fb0c6; font-size: 12px; }
+  .warn { margin-top: 10px; color: #ffb36b; font-size: 12px; min-height: 16px; }
+  .foot { margin-top: auto; display: flex; align-items: center; gap: 14px; }
+  .foot label { color: #9fb0c6; font-size: 12px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  button { margin-left: auto; padding: 12px 38px; font-size: 16px; font-weight: 800; letter-spacing: .1em; border: 0; border-radius: 9px; background: #4aa83b; color: #fff; cursor: pointer; }
+  button:hover { background: #5bc24a; }
+  .ver { color: #5a6b86; font-size: 11px; }
+</style>
+</head>
+<body>
+  <h1>ORE <span>RUSH</span></h1>
+  <div class="sub" id="ver"></div>
+  <div class="label">Tryb grafiki</div>
+  <div class="modes" id="modes"></div>
+  <div class="warn" id="warn"></div>
+  <div class="foot">
+    <label><input type="checkbox" id="skip" /> Nie pokazuj launchera (zmienisz to w menu pauzy)</label>
+    <button id="play">ZAGRAJ</button>
+  </div>
+<script>
+  const MODES = [
+    { id: "d3d11", name: "DirectX 11", desc: "Standard. Gra rysuje cały załadowany świat." },
+    { id: "d3d12", name: "DirectX 12", desc: "Bez ograniczeń: odblokowane FPS (bez VSync) i zasięg widzenia do 20 chunków." },
+    { id: "vulkan", name: "Vulkan", desc: "Styl Sodium: gra rysuje tylko to, co widzi gracz, nic więcej." },
+  ];
+  let chosen = "d3d11";
+  const box = document.getElementById("modes");
+  function draw() {
+    box.innerHTML = "";
+    for (const m of MODES) {
+      const el = document.createElement("div");
+      el.className = "mode" + (m.id === chosen ? " on" : "");
+      el.innerHTML = '<div class="dot"></div><div><div class="name"></div><div class="desc"></div></div>';
+      el.querySelector(".name").textContent = m.name;
+      el.querySelector(".desc").textContent = m.desc;
+      el.onclick = () => { chosen = m.id; draw(); };
+      box.appendChild(el);
+    }
+  }
+  window.orerushLauncher.get().then((c) => {
+    chosen = c.api;
+    document.getElementById("skip").checked = c.skipLauncher;
+    document.getElementById("ver").textContent = "wersja " + c.version;
+    if (c.fellBack) document.getElementById("warn").textContent = "Poprzedni tryb nie działał na tym komputerze, wrócono do DirectX 11.";
+    draw();
+  });
+  document.getElementById("play").onclick = () => {
+    document.getElementById("play").textContent = "START...";
+    window.orerushLauncher.play({ api: chosen, skipLauncher: document.getElementById("skip").checked });
+  };
+  draw();
+</script>
+</body>
+</html>

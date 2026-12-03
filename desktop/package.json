@@ -29,6 +29,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "launcher.html",
       "changelog.txt",
       "game/**/*"
     ],

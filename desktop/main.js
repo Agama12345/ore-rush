@@ -135,17 +135,22 @@ function setupAutoUpdate(win) {
   win.webContents.once("did-finish-load", () => autoUpdater.checkForUpdates().catch(() => {}));
 }
 
-/* ---- Graphics backend. The game draws with WebGL, which Chromium runs on top of ANGLE; ANGLE can talk to
-   DirectX 11 (default), DirectX 12 (via the D3D11-on-12 layer) or Vulkan. The choice is read before the GPU
-   process starts, so changing it restarts the game. If the game never finishes loading with a non-default
-   backend (or the GPU process crashes), it falls back to DirectX 11 by itself. ---- */
+/* ---- Launcher + graphics mode (like the BeamNG.drive launcher). The game draws with WebGL, which Chromium runs on
+   top of ANGLE. The mode is chosen in a small launcher window before the game starts, because ANGLE reads it when the
+   GPU process starts; the game is then relaunched with it:
+     d3d11  - DirectX 11, the standard mode: the whole loaded world is drawn
+     d3d12  - DirectX 12 (D3D11-on-12), no limits: uncapped FPS, longer view distance
+     vulkan - Vulkan, Sodium style: only what the player can see is drawn (the game reads the mode and turns culling on)
+   If a non-default mode never finishes loading (or the GPU process crashes) the game falls back to DirectX 11. ---- */
 const GFX_FILE = path.join(app.getPath("userData"), "graphics.json");
-const GFX_DEFAULT = { api: "d3d11", unlimited: false, pending: false, fellBack: false };
+const GFX_DEFAULT = { api: "d3d11", skipLauncher: false, pending: false, fellBack: false };
 const ANGLE_BACKEND = { d3d11: "d3d11", d3d12: "d3d11on12", vulkan: "vulkan" };
+const GAME_FLAG = "--orerush-game";
 
 function readGfx() {
   try {
-    return { ...GFX_DEFAULT, ...JSON.parse(fs.readFileSync(GFX_FILE, "utf8")) };
+    const saved = JSON.parse(fs.readFileSync(GFX_FILE, "utf8"));
+    return { ...GFX_DEFAULT, ...saved, api: ANGLE_BACKEND[saved.api] ? saved.api : "d3d11" };
   } catch {
     return { ...GFX_DEFAULT };
   }
@@ -157,33 +162,67 @@ function writeGfx(config) {
 }
 
 let gfx = readGfx();
-if (gfx.pending && gfx.api !== "d3d11") gfx = { ...GFX_DEFAULT, fellBack: true }; // the last start with this backend never finished
+const gamePhase = process.argv.includes(GAME_FLAG) || gfx.skipLauncher;
+if (gamePhase && gfx.pending && gfx.api !== "d3d11") gfx = { ...gfx, api: "d3d11", pending: false, fellBack: true }; // last start with this mode never finished
 const activeGfx = { ...gfx };
-writeGfx({ ...gfx, pending: true });
 
-app.commandLine.appendSwitch("use-angle", ANGLE_BACKEND[gfx.api] || "d3d11");
-if (gfx.api === "vulkan") app.commandLine.appendSwitch("enable-features", "Vulkan");
-app.commandLine.appendSwitch("ignore-gpu-blocklist");
-app.commandLine.appendSwitch("enable-gpu-rasterization");
-if (gfx.unlimited) {
-  app.commandLine.appendSwitch("disable-frame-rate-limit");
-  app.commandLine.appendSwitch("disable-gpu-vsync");
+if (gamePhase) {
+  writeGfx({ ...gfx, pending: gfx.api !== "d3d11" });
+  app.commandLine.appendSwitch("use-angle", ANGLE_BACKEND[gfx.api]);
+  if (gfx.api === "vulkan") app.commandLine.appendSwitch("enable-features", "Vulkan");
+  app.commandLine.appendSwitch("ignore-gpu-blocklist");
+  app.commandLine.appendSwitch("enable-gpu-rasterization");
+  if (gfx.api === "d3d12") {
+    app.commandLine.appendSwitch("disable-frame-rate-limit");
+    app.commandLine.appendSwitch("disable-gpu-vsync");
+  }
+} else {
+  app.disableHardwareAcceleration(); // the launcher is plain HTML, it does not need the GPU
 }
 
-ipcMain.handle("graphics:get", () => ({ api: activeGfx.api, unlimited: activeGfx.unlimited, fellBack: activeGfx.fellBack }));
-ipcMain.handle("graphics:set", (_event, config) => {
-  const api = config && ANGLE_BACKEND[config.api] ? config.api : "d3d11";
-  writeGfx({ api, unlimited: !!(config && config.unlimited), pending: api !== "d3d11", fellBack: false });
-  app.relaunch();
+function relaunch(extraArgs) {
+  app.relaunch({ args: process.argv.slice(1).filter((a) => a !== GAME_FLAG).concat(extraArgs) });
   app.exit(0);
+}
+
+ipcMain.handle("launcher:get", () => ({ api: gfx.api, skipLauncher: gfx.skipLauncher, fellBack: gfx.fellBack, version: app.getVersion() }));
+ipcMain.handle("launcher:play", (_event, config) => {
+  const api = config && ANGLE_BACKEND[config.api] ? config.api : "d3d11";
+  writeGfx({ api, skipLauncher: !!(config && config.skipLauncher), pending: false, fellBack: false });
+  relaunch([GAME_FLAG]);
+});
+ipcMain.handle("graphics:get", () => ({ api: activeGfx.api, fellBack: activeGfx.fellBack }));
+ipcMain.handle("graphics:openLauncher", () => {
+  writeGfx({ ...readGfx(), skipLauncher: false, pending: false });
+  relaunch([]);
 });
 app.on("child-process-gone", (_event, details) => {
-  if (details.type === "GPU" && activeGfx.api !== "d3d11" && details.reason !== "clean-exit") {
-    writeGfx({ ...GFX_DEFAULT, fellBack: true });
-    app.relaunch();
-    app.exit(0);
+  if (gamePhase && details.type === "GPU" && activeGfx.api !== "d3d11" && details.reason !== "clean-exit") {
+    writeGfx({ ...GFX_DEFAULT, skipLauncher: true, fellBack: true });
+    relaunch([GAME_FLAG]);
   }
 });
+
+function createLauncher() {
+  const win = new BrowserWindow({
+    width: 680,
+    height: 470,
+    resizable: false,
+    maximizable: false,
+    title: "Ore Rush",
+    backgroundColor: "#12161e",
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: path.join(__dirname, "preload.js"),
+    },
+  });
+  Menu.setApplicationMenu(null);
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.loadFile(path.join(__dirname, "launcher.html"));
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -215,12 +254,16 @@ function createWindow() {
 
   win.loadFile(path.join(__dirname, "game", "index.html"));
   // the game loaded fine with this backend: do not fall back next time
-  win.webContents.once("did-finish-load", () => setTimeout(() => writeGfx({ ...activeGfx, pending: false }), 8000));
+  win.webContents.once("did-finish-load", () => setTimeout(() => writeGfx({ ...readGfx(), api: activeGfx.api, pending: false, fellBack: activeGfx.fellBack }), 8000));
 
   setupAutoUpdate(win);
 }
 
 app.whenReady().then(() => {
+  if (!gamePhase) {
+    createLauncher();
+    return;
+  }
   connectDiscord();
   createWindow();
 

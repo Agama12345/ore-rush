@@ -414,8 +414,10 @@ export class VoxelGame {
   private deepWindow = 0;
   /* ---- Sodium-style culling: sections are drawn only when the camera can see into them through open space ---- */
   private secTopMax = 0;
+  /** Sodium-style culling: always in the browser; in the desktop app only in the Vulkan mode (picked in the launcher) */
   private occlusion = (() => {
     try {
+      if ((window as unknown as { orerushDesktop?: unknown }).orerushDesktop) return false; // decided below, once the mode is known
       return !location.hash.includes("noocc") && localStorage.getItem("orerush.occlusion") !== "0";
     } catch {
       return true;
@@ -581,6 +583,12 @@ export class VoxelGame {
   private menuAngle = 0;
 
   constructor(container: HTMLElement, cb: GameCallbacks, sfx: SoundEngine) {
+    (window as unknown as { orerushDesktop?: { getGraphics(): Promise<{ api: string }> } }).orerushDesktop
+      ?.getGraphics()
+      .then((g) => {
+        this.occlusion = g.api === "vulkan";
+      })
+      .catch(() => {});
     (window as unknown as { __orerushOcc?: (on?: boolean) => unknown }).__orerushOcc = (on?: boolean) => {
       if (typeof on === "boolean") this.occlusion = on;
       return this.occStats;
@@ -976,7 +984,7 @@ export class VoxelGame {
   }
 
   setRenderDistance(distance: number) {
-    this.renderDistance = clamp(Math.round(distance), 3, 12);
+    this.renderDistance = clamp(Math.round(distance), 3, 20);
     const fog = this.scene.fog as THREE.Fog;
     fog.far = Math.max(this.renderDistance * CHUNK_SIZE * 1.4, (this.farView || this.renderDistance * CHUNK_SIZE) * 0.97);
     fog.near = this.renderDistance * CHUNK_SIZE * 0.55;
