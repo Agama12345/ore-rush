@@ -4274,6 +4274,32 @@ export class VoxelGame {
     } else if (p.swimming) {
       p.vel.y += (upHeld ? 3.4 : -3.1 - p.vel.y * 0.4) * Math.min(1, 6 * dt) * 2;
       p.vel.y = clamp(p.vel.y, -5, 4.2);
+      // climbing out onto the bank: a solid block ahead at water level with free space above it -> hop onto it
+      if (upHeld || moving) {
+        let dx = targetX;
+        let dz = targetZ;
+        if (Math.hypot(dx, dz) < 0.1) {
+          dx = -sin;
+          dz = -cos;
+        }
+        const len = Math.hypot(dx, dz) || 1;
+        const ax = Math.floor(p.pos.x + (dx / len) * 0.5);
+        const az = Math.floor(p.pos.z + (dz / len) * 0.5);
+        const wy = Math.floor(p.pos.y + 0.4);
+        const flush = isSolid(this.getBlock(ax, wy, az)) && !isSolid(this.getBlock(ax, wy + 1, az)) && !isSolid(this.getBlock(ax, wy + 2, az)) && !isLiquid(this.getBlock(ax, wy + 1, az));
+        // bank one block above the surface: only when we are already at the surface (nothing liquid above our feet cell)
+        const high =
+          isSolid(this.getBlock(ax, wy, az)) &&
+          isSolid(this.getBlock(ax, wy + 1, az)) &&
+          !isSolid(this.getBlock(ax, wy + 2, az)) &&
+          !isSolid(this.getBlock(ax, wy + 3, az)) &&
+          !isLiquid(this.getBlock(Math.floor(p.pos.x), wy + 1, Math.floor(p.pos.z)));
+        if (flush || high) {
+          p.vel.y = high ? 10.6 : 8.9;
+          p.vel.x += (dx / len) * 1.2;
+          p.vel.z += (dz / len) * 1.2;
+        }
+      }
       p.fallStart = p.pos.y;
       if (moving) this.sfx.swim();
     } else {
