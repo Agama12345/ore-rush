@@ -1,2 +1,2 @@
-Naprawiony biały ekran: prawdziwy Vulkan nie działa w tej grze, więc tryb nazywa się teraz Sodium i rysuje na DirectX 11
-Jeśli wybrany tryb nie pokaże obrazu w 20 sekund, gra sama wraca do DirectX 11
+Tryb Sodium naprawdę lżejszy: bez wygładzania MSAA, niższa rozdzielczość renderu, tylko widoczne sekcje
+W trybie Sodium na górze widać liczbę draw calli, trójkątów i sekcji (np. 184 draw, 149k tri, 37/151 sekcji)

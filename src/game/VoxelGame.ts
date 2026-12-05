@@ -103,6 +103,8 @@ export type PublicStats = {
   swimming: boolean;
   onGround: boolean;
   fps: number;
+  /** Sodium mode only: what is drawn this frame */
+  gpu?: { calls: number; triangles: number; sections: number; total: number };
   chunks: number;
   loading: number;
 };
@@ -434,12 +436,15 @@ export class VoxelGame {
   /** Sodium-style culling: always in the browser; in the desktop app only in the Sodium mode (picked in the launcher) */
   private occlusion = (() => {
     try {
-      if ((window as unknown as { orerushDesktop?: unknown }).orerushDesktop) return false; // decided below, once the mode is known
+      const desktop = (window as unknown as { orerushDesktop?: { api?: string } }).orerushDesktop;
+      if (desktop) return desktop.api === "sodium";
       return !location.hash.includes("noocc") && localStorage.getItem("orerush.occlusion") !== "0";
     } catch {
       return true;
     }
   })();
+  /** Sodium mode of the desktop app: lighter rendering (no MSAA, capped resolution) on top of the culling */
+  private lean = (window as unknown as { orerushDesktop?: { api?: string } }).orerushDesktop?.api === "sodium";
   private occFrame = 0;
   private occStamp = 0;
   private occCulling = false;
@@ -447,7 +452,7 @@ export class VoxelGame {
   private occMatrix = new THREE.Matrix4();
   private occBox = new THREE.Box3();
   private occVisited = new Map<number, number>();
-  occStats = { visible: 0, total: 0 };
+  occStats = { visible: 0, total: 0, calls: 0, triangles: 0 };
   private deepPcx = 0;
   private deepPcz = 0;
   private atlasTexture: THREE.CanvasTexture;
@@ -600,12 +605,6 @@ export class VoxelGame {
   private menuAngle = 0;
 
   constructor(container: HTMLElement, cb: GameCallbacks, sfx: SoundEngine) {
-    (window as unknown as { orerushDesktop?: { getGraphics(): Promise<{ api: string }> } }).orerushDesktop
-      ?.getGraphics()
-      .then((g) => {
-        this.occlusion = g.api === "sodium";
-      })
-      .catch(() => {});
     (window as unknown as { __orerushOcc?: (on?: boolean) => unknown }).__orerushOcc = (on?: boolean) => {
       if (typeof on === "boolean") this.occlusion = on;
       return this.occStats;
@@ -623,9 +622,10 @@ export class VoxelGame {
     this.atlasTexture.colorSpace = THREE.SRGBColorSpace;
     this.atlasTexture.anisotropy = 4;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: !this.isTouch, powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({ antialias: !this.isTouch && !this.lean, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor(0x8fc7ff, 1);
+    this.renderer.info.autoReset = false;
     this.renderer.domElement.style.touchAction = "none";
     this.renderer.domElement.style.display = "block";
     this.host.appendChild(this.renderer.domElement);
@@ -4734,6 +4734,7 @@ export class VoxelGame {
       swimming: this.player.swimming,
       onGround: this.player.onGround,
       fps: Math.round(this.fps),
+      gpu: this.lean ? { calls: this.occStats.calls, triangles: this.occStats.triangles, sections: this.occStats.visible, total: this.occStats.total } : undefined,
       chunks: this.chunks.size,
       loading: this.loadedRatio(),
     });
@@ -4745,7 +4746,7 @@ export class VoxelGame {
     const rawDpr = window.devicePixelRatio || 1;
     const budget = this.isTouch ? 2_200_000 : 4_000_000;
     const budgetDpr = Math.sqrt(budget / Math.max(1, this.width * this.height));
-    const dpr = Math.max(0.7, Math.min(rawDpr, this.isTouch ? 1.4 : 1.8, budgetDpr));
+    const dpr = Math.max(0.7, Math.min(rawDpr, this.isTouch ? 1.4 : this.lean ? 1.25 : 1.8, budgetDpr));
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(this.width, this.height, true);
     const aspect = this.width / Math.max(1, this.height);
@@ -4842,7 +4843,10 @@ export class VoxelGame {
     if ((this.occFrame++ & 1) === 0) this.updateOcclusion();
     if (playing || this.screen === "menu") this.emitStats();
 
+    this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera);
+    this.occStats.calls = this.renderer.info.render.calls;
+    this.occStats.triangles = this.renderer.info.render.triangles;
     if (this.gfxReadyFrames >= 0 && ++this.gfxReadyFrames > 60) this.checkPictureShown();
     if (this.handRig.visible) {
       this.renderer.autoClear = false;

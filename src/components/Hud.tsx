@@ -94,6 +94,11 @@ export default function Hud({
           {stats.night ? "🌙" : "☀"} {stats.clock}
         </span>
         <span className="hud-chip hidden sm:inline-flex">{stats.fps} FPS</span>
+        {stats.gpu && (
+          <span className="hud-chip hidden sm:inline-flex">
+            {stats.gpu.calls} draw · {Math.round(stats.gpu.triangles / 1000)}k tri · {stats.gpu.sections}/{stats.gpu.total} sekcji
+          </span>
+        )}
         {stats.flying && <span className="hud-chip hud-chip-accent">{t("fly")}</span>}
         {stats.swimming && <span className="hud-chip hud-chip-accent">{t("swim")}</span>}
       </div>

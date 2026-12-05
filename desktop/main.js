@@ -244,6 +244,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      additionalArguments: [`--orerush-api=${activeGfx.api}`],
       preload: path.join(__dirname, "preload.js"),
       spellcheck: false,
     },
