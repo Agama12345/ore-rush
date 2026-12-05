@@ -165,8 +165,25 @@ export default function App() {
     scoresRef.current = scores;
   }, [scores]);
   useEffect(() => {
+    const seo = lang === "pl"
+      ? {
+          title: "Ore Rush (OreRush) — gra 3D od Agama12345",
+          description:
+            "Ore Rush od Agama12345 to darmowa gra 3D typu voxel: kop rudy, odkrywaj jaskinie, craftuj i graj w trybie survival, kreatywnym, sprincie lub multiplayer.",
+        }
+      : {
+          title: "Ore Rush (OreRush) by Agama12345 — 3D Voxel Game",
+          description:
+            "Ore Rush by Agama12345 is a free 3D voxel game: mine ore, explore caves, craft tools, and play Survival, Creative, Sprint or multiplayer modes.",
+        };
+
     document.documentElement.lang = lang;
-    document.title = lang === "pl" ? "Ore Rush — klockowy świat 3D" : "Ore Rush — 3D Voxel World";
+    document.title = seo.title;
+    document.querySelector('meta[name="description"]')?.setAttribute("content", seo.description);
+    document.querySelector('meta[property="og:title"]')?.setAttribute("content", seo.title);
+    document.querySelector('meta[property="og:description"]')?.setAttribute("content", seo.description);
+    document.querySelector('meta[name="twitter:title"]')?.setAttribute("content", seo.title);
+    document.querySelector('meta[name="twitter:description"]')?.setAttribute("content", seo.description);
   }, [lang]);
 
   useEffect(() => {
