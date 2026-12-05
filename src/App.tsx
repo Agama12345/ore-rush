@@ -3,6 +3,7 @@ import Hud from "./components/Hud";
 import Inventory from "./components/Inventory";
 import SkinEditor from "./components/SkinEditor";
 import StartScreen from "./components/StartScreen";
+import { ChatOverlay, MultiplayerDialog, type ChatLine } from "./components/Multiplayer";
 import { FeedbackLayer, GameOver, HelpModal, PauseMenu } from "./components/Overlays";
 import {
   VoxelGame,
@@ -140,6 +141,11 @@ export default function App() {
   const [isRecord, setIsRecord] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showSkin, setShowSkin] = useState(false);
+  const [showMulti, setShowMulti] = useState(false);
+  const [chat, setChat] = useState<ChatLine[]>([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatOpenRef = useRef(false);
+  const chatId = useRef(0);
   const [container, setContainer] = useState<ContainerType | null>(null);
   const containerOpenRef = useRef(false);
   const flashTimer = useRef<number | null>(null);
@@ -189,6 +195,12 @@ export default function App() {
           flashTimer.current = window.setTimeout(() => setFlash(null), kind === "start" ? 1250 : 700);
         },
         onRunEnd: setRunResult,
+        onChat: (name, text) => setChat((prev) => [...prev.slice(-40), { id: ++chatId.current, name, text }]),
+        onNetClosed: (reason) => {
+          setChat((prev) => [...prev, { id: ++chatId.current, name: "", text: reason }]);
+          window.alert(reason);
+          gameRef.current?.leaveServer();
+        },
         onContainer: (type) => {
           containerOpenRef.current = type !== null;
           setContainer(type);
@@ -283,6 +295,30 @@ export default function App() {
     game.startRun(mode);
   }, []);
 
+  const connectServer = useCallback(async (url: string, nick: string) => {
+    const game = gameRef.current;
+    if (!game) return;
+    await game.joinServer(url, nick);
+    setShowMulti(false);
+    setChat([]);
+    setShowHelp(false);
+    setPopups([]);
+    setFlash(null);
+    setRunResult(null);
+    savedRunRef.current = null;
+    game.setInputEnabled(true);
+  }, []);
+
+  useEffect(() => {
+    if (screen === "menu") gameRef.current?.leaveServer();
+  }, [screen]);
+
+  const closeChat = useCallback(() => {
+    chatOpenRef.current = false;
+    setChatOpen(false);
+    gameRef.current?.setInputEnabled(true);
+  }, []);
+
   const continueGame = useCallback(() => {
     const game = gameRef.current;
     if (!game) return;
@@ -350,6 +386,14 @@ export default function App() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      const g = gameRef.current;
+      if (g?.online && !chatOpenRef.current && !container && (event.code === "KeyT" || event.code === "Enter")) {
+        event.preventDefault();
+        chatOpenRef.current = true;
+        setChatOpen(true);
+        g.setInputEnabled(false);
+        return;
+      }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
 
       if (container) {
@@ -463,7 +507,14 @@ export default function App() {
           lang={lang}
           onLang={changeLang}
           onSkin={() => setShowSkin(true)}
+          onMultiplayer={() => setShowMulti(true)}
         />
+      )}
+
+      {showMulti && screen === "menu" && <MultiplayerDialog defaultName={name} onConnect={connectServer} onClose={() => setShowMulti(false)} />}
+
+      {(screen === "playing" || screen === "paused") && gameRef.current?.online && (
+        <ChatOverlay lines={chat} open={chatOpen} onSend={(text) => gameRef.current?.sendChat(text)} onClose={closeChat} />
       )}
 
       {screen === "paused" && (

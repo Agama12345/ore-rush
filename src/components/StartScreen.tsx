@@ -19,6 +19,7 @@ type Props = {
   lang: Lang;
   onLang: (lang: Lang) => void;
   onSkin: () => void;
+  onMultiplayer?: () => void;
 };
 
 export default function StartScreen({
@@ -36,6 +37,7 @@ export default function StartScreen({
   lang,
   onLang,
   onSkin,
+  onMultiplayer,
 }: Props) {
   const best = scores[0]?.score ?? 0;
   const modes: { mode: GameMode; cls: string; icon: React.ReactNode }[] = [
@@ -109,6 +111,12 @@ export default function StartScreen({
                   </button>
                 ))}
               </div>
+
+              {onMultiplayer && (
+                <div className="mt-3">
+                  <PixelButton onClick={onMultiplayer}>🌐 Multiplayer</PixelButton>
+                </div>
+              )}
 
               {onContinue && (
                 <div className="mt-3">

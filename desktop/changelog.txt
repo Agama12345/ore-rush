@@ -1,2 +1,2 @@
-Tryb Sodium naprawdę lżejszy: bez wygładzania MSAA, niższa rozdzielczość renderu, tylko widoczne sekcje
-W trybie Sodium na górze widać liczbę draw calli, trójkątów i sekcji (np. 184 draw, 149k tri, 37/151 sekcji)
+MULTIPLAYER: nowy przycisk w menu, wspólny świat, widzisz innych graczy, wspólne kopanie i budowanie, czat (klawisz T)
+Serwer w folderze server (node index.js), instrukcja w server/README.md

@@ -1,0 +1,111 @@
+/* Multiplayer client: talks to server/index.js over a WebSocket. The server owns the world seed and the list of
+   changed blocks; this class only moves messages. */
+export type NetPlayer = { id: number; name: string; x: number; y: number; z: number; yaw: number; pitch: number };
+
+export type NetHandlers = {
+  onWelcome(info: { id: number; seed: number; edits: [number, number, number, number][]; players: NetPlayer[] }): void;
+  onJoin(player: { id: number; name: string }): void;
+  onLeave(id: number): void;
+  onPos(player: Omit<NetPlayer, "name">): void;
+  onEdit(x: number, y: number, z: number, block: number): void;
+  onChat(name: string, text: string): void;
+  onClose(reason: string): void;
+};
+
+export class NetClient {
+  private ws: WebSocket | null = null;
+  private opened = false;
+
+  /** resolves after the server's welcome message, rejects with a readable reason */
+  connect(url: string, name: string, handlers: NetHandlers): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(url);
+      } catch {
+        reject(new Error("Zły adres serwera."));
+        return;
+      }
+      this.ws = ws;
+      const fail = (reason: string) => {
+        if (!settled) {
+          settled = true;
+          reject(new Error(reason));
+        } else handlers.onClose(reason);
+      };
+      const timer = window.setTimeout(() => {
+        fail("Serwer nie odpowiada.");
+        ws.close();
+      }, 8000);
+      ws.onopen = () => {
+        this.opened = true;
+        ws.send(JSON.stringify({ t: "join", name }));
+      };
+      ws.onerror = () => {};
+      ws.onclose = () => {
+        window.clearTimeout(timer);
+        this.ws = null;
+        fail(this.opened ? "Połączenie z serwerem zostało przerwane." : "Nie można połączyć się z serwerem.");
+      };
+      ws.onmessage = (event) => {
+        let m: any;
+        try {
+          m = JSON.parse(String(event.data));
+        } catch {
+          return;
+        }
+        switch (m.t) {
+          case "welcome": {
+            window.clearTimeout(timer);
+            const edits: [number, number, number, number][] = [];
+            for (const key of Object.keys(m.edits || {})) {
+              const [x, y, z] = key.split(",").map(Number);
+              if ([x, y, z].every(Number.isFinite)) edits.push([x, y, z, m.edits[key]]);
+            }
+            handlers.onWelcome({ id: m.id, seed: m.seed, edits, players: m.players || [] });
+            settled = true;
+            resolve();
+            break;
+          }
+          case "error":
+            fail(String(m.text || "Błąd serwera."));
+            ws.close();
+            break;
+          case "join":
+            handlers.onJoin({ id: m.id, name: String(m.name) });
+            break;
+          case "leave":
+            handlers.onLeave(m.id);
+            break;
+          case "pos":
+            handlers.onPos(m);
+            break;
+          case "edit":
+            handlers.onEdit(m.x, m.y, m.z, m.b);
+            break;
+          case "chat":
+            handlers.onChat(String(m.name), String(m.text));
+            break;
+        }
+      };
+    });
+  }
+
+  private send(msg: object) {
+    if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(msg));
+  }
+  sendPos(x: number, y: number, z: number, yaw: number, pitch: number) {
+    this.send({ t: "pos", x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2), yaw: +yaw.toFixed(3), pitch: +pitch.toFixed(3) });
+  }
+  sendEdit(x: number, y: number, z: number, b: number) {
+    this.send({ t: "edit", x, y, z, b });
+  }
+  sendChat(text: string) {
+    this.send({ t: "chat", text });
+  }
+  close() {
+    this.ws?.close();
+    this.ws = null;
+  }
+}

@@ -63,6 +63,7 @@ import {
 } from "./worldgen";
 import { SoundEngine, type Material } from "./audio";
 import { loadSkinAsync, skinToCanvas } from "./skin";
+import { NetClient, type NetPlayer } from "./net";
 
 export type GameScreen = "menu" | "playing" | "paused" | "over";
 export type GameMode = "survival" | "sprint" | "creative" | "cold";
@@ -154,6 +155,9 @@ export interface GameCallbacks {
   onFx: (kind: FxKind) => void;
   onRunEnd: (run: RunSummary) => void;
   onContainer: (type: ContainerType | null) => void;
+  /** multiplayer: a chat line arrived / the connection ended */
+  onChat?: (name: string, text: string) => void;
+  onNetClosed?: (reason: string) => void;
 }
 
 /* ------------------------------------------------------------------ */
@@ -412,6 +416,12 @@ export class VoxelGame {
   private seed = 1337;
   private chunks = new Map<string, Chunk>();
   private meshQueue: string[] = [];
+  /* ---- multiplayer ---- */
+  private net: NetClient | null = null;
+  private netMute = 0;
+  private netPosTimer = 0;
+  private remoteRoot = new THREE.Group();
+  private remotePlayers = new Map<number, { group: THREE.Group; limbs: THREE.Mesh[]; target: THREE.Vector3; yaw: number; pitch: number; head: THREE.Object3D; moved: number; last: THREE.Vector3 }>();
   /** lowest y that the chunk meshes include (0 = surface only) */
   private deepWindow = 0;
   /** desktop app: after some frames the game checks that the canvas is not blank (white/black) and tells the launcher */
@@ -654,7 +664,7 @@ export class VoxelGame {
     this.farView = this.isTouch ? FAR_VIEW / 2 : FAR_VIEW;
     this.far.setRadius(this.farView);
     this.scene.add(this.far.group);
-    this.scene.add(this.worldGroup, this.mobRoot, this.arrowRoot, this.dropRoot);
+    this.scene.add(this.worldGroup, this.mobRoot, this.arrowRoot, this.dropRoot, this.remoteRoot);
 
     this.skyMaterial = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -757,7 +767,7 @@ export class VoxelGame {
   /* ------------------------------------------------------------------ */
   /*  Public API                                                        */
   /* ------------------------------------------------------------------ */
-  startRun(mode: GameMode) {
+  startRun(mode: GameMode, online?: { seed: number; edits: [number, number, number, number][] }) {
     this.sfx.ensure();
     this.sfx.start();
     this.mode = mode;
@@ -767,19 +777,180 @@ export class VoxelGame {
     if (this.container) this.closeContainer(true);
     this.edits.clear();
     this.orient.clear();
-    this.prepareWorld(Math.floor(Math.random() * 1_000_000), mode === "sprint");
+    if (online) for (const [x, y, z, b] of online.edits) this.putEdit(x, y, z, b);
+    this.prepareWorld(online ? online.seed : Math.floor(Math.random() * 1_000_000), mode === "sprint");
     this.furnaces.clear();
     this.chests.clear();
     this.cursor = this.emptySlot();
     this.resetRunValues();
     this.placePlayerAtSpawn();
-    this.spawnMobs(true);
+    if (!online) this.spawnMobs(true);
     this.refreshHandModel();
     this.screen = "playing";
     this.cb.onScreen("playing");
     this.cb.onFx("start");
     this.emitStats(true);
     this.tryLock();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Multiplayer                                                       */
+  /* ------------------------------------------------------------------ */
+  /** connects to a server (ws://host:port), then starts the shared world there */
+  async joinServer(url: string, playerName: string): Promise<void> {
+    this.leaveServer();
+    const client = new NetClient();
+    let welcome: { seed: number; edits: [number, number, number, number][] } | null = null;
+    const players: NetPlayer[] = [];
+    await client.connect(url, playerName, {
+      onWelcome: (info) => {
+        welcome = { seed: info.seed, edits: info.edits };
+        players.push(...info.players);
+      },
+      onJoin: (p) => {
+        this.addRemotePlayer(p.id, p.name);
+        this.cb.onChat?.("", `${p.name} dołączył do gry`);
+      },
+      onLeave: (id) => this.removeRemotePlayer(id),
+      onPos: (p) => {
+        const r = this.remotePlayers.get(p.id);
+        if (!r) return;
+        r.target.set(p.x, p.y, p.z);
+        r.yaw = p.yaw;
+        r.pitch = p.pitch;
+      },
+      onEdit: (x, y, z, b) => this.applyRemoteEdit(x, y, z, b),
+      onChat: (name, text) => this.cb.onChat?.(name, text),
+      onClose: (reason) => {
+        if (this.net === client) {
+          this.net = null;
+          this.clearRemotePlayers();
+          this.cb.onNetClosed?.(reason);
+        }
+      },
+    });
+    if (!welcome) throw new Error("Serwer nie wysłał świata.");
+    this.net = client;
+    this.startRun("creative", welcome);
+    for (const p of players) {
+      this.addRemotePlayer(p.id, p.name);
+      const r = this.remotePlayers.get(p.id);
+      if (r) {
+        r.group.position.set(p.x, p.y, p.z);
+        r.target.set(p.x, p.y, p.z);
+        r.last.copy(r.target);
+        r.yaw = p.yaw;
+      }
+    }
+  }
+
+
+  leaveServer() {
+    if (!this.net) return;
+    const client = this.net;
+    this.net = null;
+    client.close();
+    this.clearRemotePlayers();
+  }
+
+  get online() {
+    return !!this.net;
+  }
+
+  sendChat(text: string) {
+    this.net?.sendChat(text);
+  }
+
+  private addRemotePlayer(id: number, name: string) {
+    if (this.remotePlayers.has(id)) return;
+    let hash = 0;
+    for (const ch of name + id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+    const shirt = new THREE.Color().setHSL((hash % 360) / 360, 0.55, 0.45);
+    const mat = (c: THREE.ColorRepresentation) => new THREE.MeshBasicMaterial({ color: c });
+    const skin = mat(0xe0ac84);
+    const group = new THREE.Group();
+    const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      mesh.position.set(x, y, z);
+      return mesh;
+    };
+    group.add(box(0.5, 0.7, 0.26, mat(shirt), 0, 1.05, 0));
+    const head = new THREE.Group();
+    head.position.set(0, 1.62, 0);
+    head.add(box(0.46, 0.46, 0.46, skin, 0, 0, 0));
+    head.add(box(0.5, 0.18, 0.5, mat(0x3a2a1a), 0, 0.2, 0.01));
+    head.add(box(0.1, 0.07, 0.02, mat(0x222222), -0.1, 0.02, -0.235));
+    head.add(box(0.1, 0.07, 0.02, mat(0x222222), 0.1, 0.02, -0.235));
+    group.add(head);
+    const limbs: THREE.Mesh[] = [];
+    const limb = (m: THREE.Material, x: number, y: number, h: number) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, y, 0);
+      const mesh = box(0.22, h, 0.22, m, 0, -h / 2 + 0.05, 0);
+      pivot.add(mesh);
+      group.add(pivot);
+      limbs.push(pivot as unknown as THREE.Mesh);
+    };
+    limb(skin, -0.37, 1.38, 0.7);
+    limb(skin, 0.37, 1.38, 0.7);
+    limb(mat(0x2b3a6a), -0.13, 0.7, 0.7);
+    limb(mat(0x2b3a6a), 0.13, 0.7, 0.7);
+    // name tag
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 48;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(0, 0, 256, 48);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 28px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(name, 128, 34);
+    const tex = new THREE.CanvasTexture(canvas);
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    tag.scale.set(1.4, 0.26, 1);
+    tag.position.set(0, 2.15, 0);
+    tag.renderOrder = 10;
+    group.add(tag);
+    this.remoteRoot.add(group);
+    this.remotePlayers.set(id, { group, limbs, target: new THREE.Vector3(), yaw: 0, pitch: 0, head, moved: 0, last: new THREE.Vector3() });
+  }
+
+  private removeRemotePlayer(id: number) {
+    const r = this.remotePlayers.get(id);
+    if (!r) return;
+    this.remoteRoot.remove(r.group);
+    this.remotePlayers.delete(id);
+  }
+
+  private clearRemotePlayers() {
+    [...this.remotePlayers.keys()].forEach((id) => this.removeRemotePlayer(id));
+  }
+
+  private updateNet(dt: number) {
+    if (!this.net) return;
+    this.netPosTimer += dt;
+    if (this.netPosTimer >= 0.1 && this.screen !== "menu") {
+      this.netPosTimer = 0;
+      const p = this.player;
+      this.net.sendPos(p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch);
+    }
+    const t = performance.now() / 1000;
+    this.remotePlayers.forEach((r) => {
+      r.group.position.lerp(r.target, Math.min(1, dt * 10));
+      let dyaw = r.yaw - r.group.rotation.y;
+      dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+      r.group.rotation.y += dyaw * Math.min(1, dt * 12);
+      r.head.rotation.x = r.pitch;
+      const speed = r.group.position.distanceTo(r.last) / Math.max(dt, 0.001);
+      r.last.copy(r.group.position);
+      r.moved = lerp(r.moved, Math.min(1, speed / 4), 0.2);
+      const swing = Math.sin(t * 9) * 0.7 * r.moved;
+      r.limbs[0].rotation.x = swing;
+      r.limbs[1].rotation.x = -swing;
+      r.limbs[2].rotation.x = -swing;
+      r.limbs[3].rotation.x = swing;
+    });
   }
 
   /** Survival and cold worlds are saved to this browser/app (localStorage). */
@@ -1546,6 +1717,34 @@ export class VoxelGame {
   }
 
   private setBlock(x: number, y: number, z: number, id: number) {
+    this.setBlockRaw(x, y, z, id);
+    if (this.net && this.netMute === 0) this.net.sendEdit(x, y, z, id);
+  }
+
+  /** stores a change for a chunk that is not loaded yet; createChunk applies it when the chunk is generated */
+  private putEdit(x: number, y: number, z: number, id: number) {
+    if (y < WORLD_MIN || y >= WORLD_HEIGHT) return;
+    const cx = Math.floor(x / CHUNK_SIZE);
+    const cz = Math.floor(z / CHUNK_SIZE);
+    const lx = x - cx * CHUNK_SIZE;
+    const lz = z - cz * CHUNK_SIZE;
+    const key = this.key(cx, cz);
+    let map = this.edits.get(key);
+    if (!map) this.edits.set(key, (map = new Map()));
+    map.set(y < 0 ? DEEP_BASE + (-y - 1) * CHUNK_SIZE * CHUNK_SIZE + lx + lz * CHUNK_SIZE : blockIndex(lx, y, lz), id);
+  }
+
+  private applyRemoteEdit(x: number, y: number, z: number, id: number) {
+    this.netMute++;
+    try {
+      if (this.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE))) this.setBlockRaw(x, y, z, id);
+      else this.putEdit(x, y, z, id);
+    } finally {
+      this.netMute--;
+    }
+  }
+
+  private setBlockRaw(x: number, y: number, z: number, id: number) {
     if (y < WORLD_MIN || y >= WORLD_HEIGHT) return;
     const cx = Math.floor(x / CHUNK_SIZE);
     const cz = Math.floor(z / CHUNK_SIZE);
@@ -3179,6 +3378,7 @@ export class VoxelGame {
   }
 
   private spawnMobs(reset: boolean) {
+    if (this.net) return; // mobs are not synchronised between players
     if (reset) {
       this.mobs.slice().forEach((mob) => this.removeMob(mob));
       this.mobs = [];
@@ -4779,7 +4979,9 @@ export class VoxelGame {
       this.updateMobs(dt);
       this.updateArrows(dt);
       this.updateItemDrops(dt);
+      this.netMute++;
       this.updateFluids(dt);
+      this.netMute--;
       this.updateLavaAmbience(dt);
       this.updateFurnaces(dt);
       this.saveTimer += dt;
@@ -4840,6 +5042,7 @@ export class VoxelGame {
 
     this.updateStreaming(this.screen === "playing" ? (this.isTouch ? 5 : 7) : 9);
     this.updateFar(dt);
+    this.updateNet(dt);
     if ((this.occFrame++ & 1) === 0) this.updateOcclusion();
     if (playing || this.screen === "menu") this.emitStats();
 
