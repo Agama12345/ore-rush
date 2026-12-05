@@ -44,8 +44,6 @@ jobs:
           name: Ore-Rush-Windows
           path: |
             desktop/release/*.exe
-            desktop/release/*.blockmap
-            desktop/release/latest.yml
 
       - name: Publish installer to Releases
         shell: bash
@@ -55,7 +53,7 @@ jobs:
           VERSION=$(node -p "require('./desktop/package.json').version")
           TAG="v${VERSION}"
           cp dist/index.html ore-rush-web.html
-          gh release create "$TAG" desktop/release/*.exe desktop/release/*.exe.blockmap desktop/release/latest.yml ore-rush-web.html \
+          gh release create "$TAG" desktop/release/*.exe ore-rush-web.html \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ore Rush ${TAG}" \
             --notes-file desktop/changelog.txt
