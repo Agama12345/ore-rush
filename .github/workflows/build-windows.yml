@@ -53,7 +53,7 @@ jobs:
           VERSION=$(node -p "require('./desktop/package.json').version")
           TAG="v${VERSION}"
           cp dist/index.html ore-rush-web.html
-          gh release create "$TAG" desktop/release/*.exe ore-rush-web.html \
+          gh release create "$TAG" desktop/release/Ore-Rush-Setup-*.exe ore-rush-web.html \
             --repo "$GITHUB_REPOSITORY" \
             --title "Ore Rush ${TAG}" \
             --notes-file desktop/changelog.txt
