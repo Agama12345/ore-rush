@@ -1,2 +1,1 @@
-Wychodzenie z wody: przy brzegu skok (albo pływanie w stronę lądu) wyrzuca postać na brzeg
-MULTIPLAYER: przycisk w menu, wspólny świat, widać innych graczy, czat (T)
+Naprawione automatyczne aktualizacje
