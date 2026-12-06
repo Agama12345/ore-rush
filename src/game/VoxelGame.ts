@@ -3955,15 +3955,26 @@ export class VoxelGame {
     const dusk = new THREE.Color(0xe98a4a);
     const horizonFactor = clamp(1 - Math.abs(sunHeight) * 2.6, 0, 1);
 
-    const top = night.clone().lerp(day, clamp(this.daylight * 1.1, 0, 1));
-    const bottom = new THREE.Color(0x121a33).lerp(new THREE.Color(0xc9e6ff), clamp(this.daylight * 1.15, 0, 1));
+    // underground: the rock beyond the meshed band is not drawn, so the distance fades into darkness instead of showing the sky
+    const under = clamp((40 - this.camera.position.y) / 30, 0, 1);
+    const cave = new THREE.Color(0x06080c);
+    const top = night.clone().lerp(day, clamp(this.daylight * 1.1, 0, 1)).lerp(cave, under);
+    const bottom = new THREE.Color(0x121a33).lerp(new THREE.Color(0xc9e6ff), clamp(this.daylight * 1.15, 0, 1)).lerp(cave, under);
     this.skyMaterial.uniforms.topColor.value.copy(top);
     this.skyMaterial.uniforms.bottomColor.value.copy(bottom);
     this.skyMaterial.uniforms.horizon.value.copy(dusk);
     this.skyMaterial.uniforms.mixAmount.value = horizonFactor * 0.85;
 
-    const fogColor = bottom.clone().lerp(dusk, horizonFactor * 0.5);
-    (this.scene.fog as THREE.Fog).color.copy(fogColor);
+    const fogColor = bottom.clone().lerp(dusk, horizonFactor * 0.5 * (1 - under));
+    const fogObj = this.scene.fog as THREE.Fog;
+    fogObj.color.copy(fogColor);
+    const baseFar = Math.max(this.renderDistance * CHUNK_SIZE * 1.4, (this.farView || this.renderDistance * CHUNK_SIZE) * 0.97);
+    const baseNear = this.renderDistance * CHUNK_SIZE * 0.55;
+    fogObj.far = lerp(baseFar, 72, under);
+    fogObj.near = lerp(baseNear, 22, under);
+    this.sun.visible = this.moon.visible = under < 0.95;
+    this.stars.visible = under < 0.95;
+    this.clouds.visible = under < 0.95;
     this.renderer.setClearColor(fogColor, 1);
 
     const tint = new THREE.Color(0.42, 0.48, 0.72).lerp(new THREE.Color(1, 1, 1), this.daylight);

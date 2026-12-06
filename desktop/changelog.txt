@@ -1,1 +1,4 @@
+Naprawione niewidzialne bloki na dole: zamiast niebieskiej pustki pod ziemią daleko widać ciemność (mgła jaskiń)
+Naprawione wychodzenie z wody na brzeg
 Naprawione automatyczne aktualizacje
+MULTIPLAYER: przycisk w menu, wspólny świat, czat (T)
