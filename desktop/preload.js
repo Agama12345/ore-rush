@@ -13,4 +13,5 @@ contextBridge.exposeInMainWorld("orerushDesktop", {
 contextBridge.exposeInMainWorld("orerushLauncher", {
   get: () => ipcRenderer.invoke("launcher:get"),
   play: (config) => ipcRenderer.invoke("launcher:play", config),
+  onUpdate: (callback) => ipcRenderer.on("update:status", (_event, status) => callback(status)),
 });

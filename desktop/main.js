@@ -132,7 +132,47 @@ function setupAutoUpdate(win) {
       });
   });
 
-  win.webContents.once("did-finish-load", () => autoUpdater.checkForUpdates().catch(() => {}));
+  // check now, retry once if the network was not ready yet, then every 15 minutes while the game is open
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  win.webContents.once("did-finish-load", () => {
+    check();
+    setTimeout(check, 30000);
+  });
+  setInterval(check, 15 * 60 * 1000);
+}
+
+/* Update check inside the launcher: the new version is downloaded and installed BEFORE the game starts,
+   with a progress bar, and the game restarts by itself. If anything fails the player can just play. */
+function setupLauncherUpdate(win) {
+  const send = (state, text, percent) => {
+    if (!win.isDestroyed()) win.webContents.send("update:status", { state, text, percent: percent ?? null });
+  };
+  if (!app.isPackaged) return send("none", "");
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = false;
+  let busy = false;
+  const giveUp = setTimeout(() => { if (!busy) send("none", ""); }, 12000);
+  autoUpdater.on("checking-for-update", () => send("checking", "Sprawdzanie aktualizacji…"));
+  autoUpdater.on("update-not-available", () => { clearTimeout(giveUp); send("none", "Masz najnowszą wersję"); });
+  autoUpdater.on("update-available", (info) => {
+    busy = true;
+    clearTimeout(giveUp);
+    send("downloading", `Pobieranie wersji ${info.version}…`, 0);
+  });
+  autoUpdater.on("download-progress", (p) =>
+    send("downloading", `Pobieranie aktualizacji: ${mb(p.transferred)} z ${mb(p.total)}`, Math.round(p.percent))
+  );
+  autoUpdater.on("update-downloaded", (info) => {
+    send("installing", `Instaluję wersję ${info.version}… gra uruchomi się sama`, 100);
+    setTimeout(() => autoUpdater.quitAndInstall(true, true), 1500);
+  });
+  autoUpdater.on("error", (error) => {
+    clearTimeout(giveUp);
+    console.log("[ORERUSH] Launcher update failed:", error && error.message);
+    busy = false;
+    send("none", "Nie udało się sprawdzić aktualizacji (możesz grać)");
+  });
+  win.webContents.once("did-finish-load", () => setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 400));
 }
 
 /* ---- Launcher + graphics mode (like the BeamNG.drive launcher). The game draws with WebGL, which Chromium runs on
@@ -228,6 +268,7 @@ function createLauncher() {
   Menu.setApplicationMenu(null);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.loadFile(path.join(__dirname, "launcher.html"));
+  setupLauncherUpdate(win);
 }
 
 function createWindow() {

@@ -25,6 +25,10 @@
   button { margin-left: auto; padding: 12px 38px; font-size: 16px; font-weight: 800; letter-spacing: .1em; border: 0; border-radius: 9px; background: #4aa83b; color: #fff; cursor: pointer; }
   button:hover { background: #5bc24a; }
   .ver { color: #5a6b86; font-size: 11px; }
+  .upd { margin: 12px 0 0; font-size: 12px; color: #9fb0c6; min-height: 34px; }
+  .bar { height: 6px; background: #2c3544; border-radius: 3px; overflow: hidden; margin-top: 5px; display: none; }
+  .bar div { height: 100%; width: 0; background: #4aa3ff; transition: width .2s; }
+  button:disabled { background: #3a4558; cursor: default; }
 </style>
 </head>
 <body>
@@ -33,6 +37,7 @@
   <div class="label">Tryb grafiki</div>
   <div class="modes" id="modes"></div>
   <div class="warn" id="warn"></div>
+  <div class="upd"><span id="updText"></span><div class="bar" id="updBar"><div id="updFill"></div></div></div>
   <div class="foot">
     <label><input type="checkbox" id="skip" /> Nie pokazuj launchera (zmienisz to w menu pauzy)</label>
     <button id="play">ZAGRAJ</button>
@@ -63,6 +68,16 @@
     document.getElementById("ver").textContent = "wersja " + c.version;
     if (c.fellBack) document.getElementById("warn").textContent = "Poprzedni tryb nie działał na tym komputerze, wrócono do DirectX 11.";
     draw();
+  });
+  window.orerushLauncher.onUpdate((s) => {
+    document.getElementById("updText").textContent = s.text;
+    const busy = s.state === "downloading" || s.state === "installing";
+    document.getElementById("updBar").style.display = busy ? "block" : "none";
+    if (s.percent !== null) document.getElementById("updFill").style.width = s.percent + "%";
+    const btn = document.getElementById("play");
+    btn.disabled = busy;
+    if (busy) btn.textContent = s.state === "installing" ? "INSTALUJĘ..." : "AKTUALIZACJA...";
+    else if (btn.textContent !== "START...") btn.textContent = "ZAGRAJ";
   });
   document.getElementById("play").onclick = () => {
     document.getElementById("play").textContent = "START...";

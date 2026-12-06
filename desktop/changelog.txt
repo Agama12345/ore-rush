@@ -1,1 +1,2 @@
-Klawisz Q wyrzuca przedmiot z ręki (Ctrl+Q cały stack); przedmiot leci łukiem i można go podnieść
+Szybsze aktualizacje: sprawdzane w launcherze przed grą, z paskiem postępu i automatycznym restartem
+Gra sprawdza aktualizacje też co 15 minut podczas grania
