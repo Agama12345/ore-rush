@@ -1540,7 +1540,10 @@ export class VoxelGame {
     if (def.solid && this.mobAt(x, y, z)) {
       return;
     }
-    if (def.cross && !isSolid(this.getBlock(x, y - 1, z))) {
+    const below = this.getBlock(x, y - 1, z);
+    const soil = below === B.GRASS || below === B.DIRT || below === B.PODZOL || below === B.SNOW_GRASS || below === B.MOSSY;
+    const needsSoil = def.id === B.POPPY || def.id === B.DANDELION || def.id === B.CORNFLOWER || def.id === B.TALL_GRASS || def.id === B.SAPLING;
+    if (def.cross && (!isSolid(below) || (needsSoil && !soil) || (def.id === B.DEAD_BUSH && below !== B.SAND && !soil))) {
       if (!this.placeHeld) {
         this.popup(t("needsGround"), t("needsGroundSub", { name: displayName(def.id) }), "info");
         this.sfx.deny();
@@ -3171,6 +3174,20 @@ export class VoxelGame {
     );
   }
 
+  /** flowers, grass and torches are held as one flat picture, like an item, not as a cube */
+  private makePlantHeld(id: number) {
+    const def = BLOCKS[id];
+    const geometry = new THREE.PlaneGeometry(0.5, 0.5);
+    const uvAttr = geometry.getAttribute("uv") as THREE.BufferAttribute;
+    const [u0, v0, u1, v1] = tileUV(def.top);
+    uvAttr.setXY(0, u0, v1);
+    uvAttr.setXY(1, u1, v1);
+    uvAttr.setXY(2, u0, v0);
+    uvAttr.setXY(3, u1, v0);
+    uvAttr.needsUpdate = true;
+    return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: this.atlasTexture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }));
+  }
+
   private makeCampfireHeld() {
     type Quad = { corners: [number, number, number][]; uvs: [number, number][]; shade: number };
     const quads: Quad[] = [];
@@ -3301,9 +3318,15 @@ export class VoxelGame {
       this.handPivot.add(tool);
       this.handArm.visible = true;
     } else if (BLOCKS[slot.id]) {
-      const cube = BLOCKS[slot.id].model && slot.id === B.CAMPFIRE ? this.makeCampfireHeld() : this.makeBlockCube(slot.id, 0.42);
-      cube.position.set(0.02, 0.1, -0.5);
-      cube.rotation.set(0.25, 0.75, 0);
+      const plant = BLOCKS[slot.id].cross;
+      const cube = BLOCKS[slot.id].model && slot.id === B.CAMPFIRE ? this.makeCampfireHeld() : plant ? this.makePlantHeld(slot.id) : this.makeBlockCube(slot.id, 0.42);
+      if (plant) {
+        cube.position.set(0.05, 0.3, -0.5);
+        cube.rotation.set(0.1, 0.45, -0.1);
+      } else {
+        cube.position.set(0.02, 0.1, -0.5);
+        cube.rotation.set(0.25, 0.75, 0);
+      }
       this.handContent = cube;
       this.handPivot.add(cube);
       this.handArm.visible = true;

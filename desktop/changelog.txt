@@ -1,2 +1,3 @@
-Świat kończy się teraz na głębokości 800 bloków (dno z bedrocka na y -800)
-Naprawione niewidzialne bloki na dole, wychodzenie z wody i auto-aktualizacje
+Pochodnie i kwiaty w ręce wyglądają poprawnie (płaski obrazek zamiast kostki)
+Kwiaty i trawę można stawiać tylko na ziemi/trawie, nie na piasku
+Świat ma głębokość 800 bloków
