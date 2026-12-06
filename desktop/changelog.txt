@@ -1,2 +1,2 @@
-Szybsze aktualizacje: sprawdzane w launcherze przed grą, z paskiem postępu i automatycznym restartem
-Gra sprawdza aktualizacje też co 15 minut podczas grania
+Multiplayer: konta (nazwa + hasło, e-mail opcjonalny, max 3 konta na serwerze)
+Świat serwera zapisuje się, a gracz wraca tam, gdzie skończył grę

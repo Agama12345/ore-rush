@@ -1,2 +1,4 @@
 node_modules/
 world.json
+accounts.json
+*.tmp

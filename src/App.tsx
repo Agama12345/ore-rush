@@ -4,6 +4,7 @@ import Inventory from "./components/Inventory";
 import SkinEditor from "./components/SkinEditor";
 import StartScreen from "./components/StartScreen";
 import { ChatOverlay, MultiplayerDialog, type ChatLine } from "./components/Multiplayer";
+import type { NetAuth } from "./game/net";
 import { FeedbackLayer, GameOver, HelpModal, PauseMenu } from "./components/Overlays";
 import {
   VoxelGame,
@@ -295,10 +296,10 @@ export default function App() {
     game.startRun(mode);
   }, []);
 
-  const connectServer = useCallback(async (url: string, nick: string) => {
+  const connectServer = useCallback(async (url: string, auth: NetAuth) => {
     const game = gameRef.current;
     if (!game) return;
-    await game.joinServer(url, nick);
+    await game.joinServer(url, auth);
     setShowMulti(false);
     setChat([]);
     setShowHelp(false);

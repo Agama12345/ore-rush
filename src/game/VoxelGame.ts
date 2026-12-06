@@ -63,7 +63,7 @@ import {
 } from "./worldgen";
 import { SoundEngine, type Material } from "./audio";
 import { loadSkinAsync, skinToCanvas } from "./skin";
-import { NetClient, type NetPlayer } from "./net";
+import { NetClient, type NetAuth, type NetPlayer, type NetSpawn } from "./net";
 
 export type GameScreen = "menu" | "playing" | "paused" | "over";
 export type GameMode = "survival" | "sprint" | "creative" | "cold";
@@ -767,7 +767,7 @@ export class VoxelGame {
   /* ------------------------------------------------------------------ */
   /*  Public API                                                        */
   /* ------------------------------------------------------------------ */
-  startRun(mode: GameMode, online?: { seed: number; edits: [number, number, number, number][] }) {
+  startRun(mode: GameMode, online?: { seed: number; edits: [number, number, number, number][]; spawn?: NetSpawn | null }) {
     this.sfx.ensure();
     this.sfx.start();
     this.mode = mode;
@@ -784,6 +784,18 @@ export class VoxelGame {
     this.cursor = this.emptySlot();
     this.resetRunValues();
     this.placePlayerAtSpawn();
+    if (online?.spawn) {
+      // back where the player left the world last time
+      const s = online.spawn;
+      const scx = Math.floor(s.x / CHUNK_SIZE);
+      const scz = Math.floor(s.z / CHUNK_SIZE);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.buildChunkMesh(this.ensureChunk(scx + dx, scz + dz));
+      this.player.pos.set(s.x, Math.max(WORLD_MIN + 3, s.y + 0.05), s.z);
+      this.player.vel.set(0, 0, 0);
+      this.player.yaw = s.yaw;
+      this.player.pitch = s.pitch;
+      this.player.fallStart = this.player.pos.y;
+    }
     if (!online) this.spawnMobs(true);
     this.refreshHandModel();
     this.screen = "playing";
@@ -797,14 +809,14 @@ export class VoxelGame {
   /*  Multiplayer                                                       */
   /* ------------------------------------------------------------------ */
   /** connects to a server (ws://host:port), then starts the shared world there */
-  async joinServer(url: string, playerName: string): Promise<void> {
+  async joinServer(url: string, auth: NetAuth): Promise<void> {
     this.leaveServer();
     const client = new NetClient();
-    let welcome: { seed: number; edits: [number, number, number, number][] } | null = null;
+    let welcome: { seed: number; edits: [number, number, number, number][]; spawn: NetSpawn | null } | null = null;
     const players: NetPlayer[] = [];
-    await client.connect(url, playerName, {
+    await client.connect(url, auth, {
       onWelcome: (info) => {
-        welcome = { seed: info.seed, edits: info.edits };
+        welcome = { seed: info.seed, edits: info.edits, spawn: info.spawn };
         players.push(...info.players);
       },
       onJoin: (p) => {

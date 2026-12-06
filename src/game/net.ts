@@ -2,8 +2,11 @@
    changed blocks; this class only moves messages. */
 export type NetPlayer = { id: number; name: string; x: number; y: number; z: number; yaw: number; pitch: number };
 
+export type NetAuth = { mode: "login" | "register"; name: string; password: string; email?: string };
+export type NetSpawn = { x: number; y: number; z: number; yaw: number; pitch: number };
+
 export type NetHandlers = {
-  onWelcome(info: { id: number; seed: number; edits: [number, number, number, number][]; players: NetPlayer[] }): void;
+  onWelcome(info: { id: number; name: string; seed: number; edits: [number, number, number, number][]; players: NetPlayer[]; spawn: NetSpawn | null }): void;
   onJoin(player: { id: number; name: string }): void;
   onLeave(id: number): void;
   onPos(player: Omit<NetPlayer, "name">): void;
@@ -17,7 +20,7 @@ export class NetClient {
   private opened = false;
 
   /** resolves after the server's welcome message, rejects with a readable reason */
-  connect(url: string, name: string, handlers: NetHandlers): Promise<void> {
+  connect(url: string, auth: NetAuth, handlers: NetHandlers): Promise<void> {
     return new Promise((resolve, reject) => {
       let settled = false;
       let ws: WebSocket;
@@ -40,7 +43,7 @@ export class NetClient {
       }, 8000);
       ws.onopen = () => {
         this.opened = true;
-        ws.send(JSON.stringify({ t: "join", name }));
+        ws.send(JSON.stringify({ t: "auth", ...auth }));
       };
       ws.onerror = () => {};
       ws.onclose = () => {
@@ -63,7 +66,7 @@ export class NetClient {
               const [x, y, z] = key.split(",").map(Number);
               if ([x, y, z].every(Number.isFinite)) edits.push([x, y, z, m.edits[key]]);
             }
-            handlers.onWelcome({ id: m.id, seed: m.seed, edits, players: m.players || [] });
+            handlers.onWelcome({ id: m.id, name: String(m.name || auth.name), seed: m.seed, edits, players: m.players || [], spawn: m.spawn && Number.isFinite(m.spawn.x) ? m.spawn : null });
             settled = true;
             resolve();
             break;
