@@ -4,7 +4,7 @@ export const CHUNK_SIZE = 16;
 /** how high the player may build; chunk storage only grows that tall where someone actually builds */
 export const WORLD_HEIGHT = 1000;
 /** lowest block of the world; everything from y -1 down to here is generated lazily in slabs */
-export const WORLD_MIN = -1000;
+export const WORLD_MIN = -800;
 /** layers per deep slab */
 export const SLAB_H = 64;
 /** edits of deep blocks are stored under index DEEP_BASE + (-y-1)*256 + lx + lz*16 */
@@ -374,7 +374,7 @@ export function generateChunk(
         let id: number;
 
         if (y <= 1) {
-          id = B.STONE; // bedrock now lies at the bottom of the deep world (y -1000)
+          id = B.STONE; // bedrock now lies at the bottom of the deep world (y -800)
         } else if (depth === 0) {
           if (coldMode) {
             id = height > SEA_LEVEL + 28 ? B.SNOW : B.SNOW_GRASS;

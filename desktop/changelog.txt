@@ -1,4 +1,2 @@
-Naprawione niewidzialne bloki na dole: zamiast niebieskiej pustki pod ziemią daleko widać ciemność (mgła jaskiń)
-Naprawione wychodzenie z wody na brzeg
-Naprawione automatyczne aktualizacje
-MULTIPLAYER: przycisk w menu, wspólny świat, czat (T)
+Świat kończy się teraz na głębokości 800 bloków (dno z bedrocka na y -800)
+Naprawione niewidzialne bloki na dole, wychodzenie z wody i auto-aktualizacje
