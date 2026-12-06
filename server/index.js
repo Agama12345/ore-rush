@@ -39,6 +39,69 @@ let editCount = Object.keys(world.edits).length;
 let accounts = readJson(ACCOUNTS_FILE, { users: {} });
 if (!accounts.users || typeof accounts.users !== "object") accounts = { users: {} };
 
+const players = new Map(); // id -> { ws, name, account, x, y, z, yaw, pitch, has }
+
+/* ---------- optional cloud backup (for hosts without a disk, e.g. Render free) ----------
+   Set GITHUB_TOKEN (a token with the "gist" permission) and GIST_ID (an existing private gist) as environment
+   variables. The server then keeps accounts and the world in that gist and loads them back after every restart. */
+const GIST_ID = process.env.GIST_ID;
+const GIST_TOKEN = process.env.GITHUB_TOKEN;
+const GIST_API = process.env.GIST_API || "https://api.github.com";
+const zlib = require("node:zlib");
+const cloudOn = !!(GIST_ID && GIST_TOKEN);
+let lastPush = 0;
+let cloudDirty = false;
+const gistFetch = (url, options = {}) =>
+  fetch(url, { ...options, headers: { Authorization: `Bearer ${GIST_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "ore-rush-server", ...(options.headers || {}) } });
+
+async function loadCloud() {
+  if (!cloudOn) return;
+  try {
+    const res = await gistFetch(`${GIST_API}/gists/${GIST_ID}`);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const gist = await res.json();
+    const read = async (name) => {
+      const f = gist.files && gist.files[name];
+      if (!f) return null;
+      return f.truncated ? await (await gistFetch(f.raw_url)).text() : f.content;
+    };
+    const acc = await read("accounts.json");
+    if (acc) {
+      const parsed = JSON.parse(acc);
+      if (parsed && parsed.users) accounts = parsed;
+    }
+    const w = await read("world.json.gz.b64");
+    if (w) {
+      const parsed = JSON.parse(zlib.gunzipSync(Buffer.from(w, "base64")).toString("utf8"));
+      if (Number.isFinite(parsed.seed) && parsed.edits) {
+        world = parsed;
+        editCount = Object.keys(world.edits).length;
+      }
+    }
+    console.log(`cloud backup loaded: ${Object.keys(accounts.users).length} accounts, ${editCount} changes`);
+  } catch (error) {
+    console.log("could not load the cloud backup:", error.message);
+  }
+}
+
+async function pushCloud(force) {
+  if (!cloudOn || !cloudDirty) return;
+  if (!force && Date.now() - lastPush < 20_000) return;
+  lastPush = Date.now();
+  cloudDirty = false;
+  try {
+    const files = {
+      "accounts.json": { content: JSON.stringify(accounts) },
+      "world.json.gz.b64": { content: zlib.gzipSync(Buffer.from(JSON.stringify(world))).toString("base64") },
+    };
+    const res = await gistFetch(`${GIST_API}/gists/${GIST_ID}`, { method: "PATCH", body: JSON.stringify({ files }), headers: { "Content-Type": "application/json" } });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+  } catch (error) {
+    cloudDirty = true;
+    console.log("could not save the cloud backup:", error.message);
+  }
+}
+
 let worldDirty = false;
 let accountsDirty = false;
 function saveAll() {
@@ -46,10 +109,12 @@ function saveAll() {
     if (worldDirty) {
       writeJson(WORLD_FILE, world);
       worldDirty = false;
+      cloudDirty = true;
     }
     if (accountsDirty) {
       writeJson(ACCOUNTS_FILE, accounts);
       accountsDirty = false;
+      cloudDirty = true;
     }
   } catch (error) {
     console.log("could not save:", error.message);
@@ -66,13 +131,32 @@ const rememberPositions = () => {
 setInterval(() => {
   rememberPositions();
   saveAll();
+  pushCloud(false);
 }, 10_000);
+let closing = false;
 const shutdown = () => {
+  if (closing) return;
+  closing = true;
   rememberPositions();
   saveAll();
-  process.exit(0);
+  const done = () => process.exit(0);
+  setTimeout(done, 5000);
+  pushCloud(true).then(done, done);
 };
 process.on("SIGINT", shutdown);
+// commands typed into the server window: stop (save and quit), list (who is online), help
+require("node:readline")
+  .createInterface({ input: process.stdin })
+  .on("line", (line) => {
+    const cmd = line.trim().toLowerCase();
+    if (cmd === "stop" || cmd === "exit") {
+      console.log("Zapisuję świat i wyłączam serwer…");
+      shutdown();
+    } else if (cmd === "list") {
+      console.log(players.size ? [...players.values()].map((p) => p.name).join(", ") : "Nikogo nie ma online.");
+    } else if (cmd) console.log("Komendy: stop (wyłącz serwer), list (kto jest online)");
+  })
+  .on("close", () => {});
 process.on("SIGTERM", shutdown);
 
 /* ---------- accounts ---------- */
@@ -121,8 +205,13 @@ async function authenticate(m, ip) {
 }
 
 /* ---------- connections ---------- */
-const wss = new WebSocketServer({ port: PORT, maxPayload: 16 * 1024 });
-const players = new Map(); // id -> { ws, name, account, x, y, z, yaw, pitch, has }
+let wss;
+async function start() {
+  await loadCloud();
+  wss = new WebSocketServer({ port: PORT, maxPayload: 16 * 1024 });
+  attach();
+}
+
 let nextId = 1;
 
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
@@ -132,6 +221,7 @@ const broadcast = (msg, exceptId) => {
 };
 const num = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 
+function attach() {
 wss.on("connection", (ws, req) => {
   const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
   let id = 0;
@@ -239,3 +329,6 @@ wss.on("connection", (ws, req) => {
 wss.on("listening", () =>
   console.log(`Ore Rush server on port ${PORT}, world seed ${world.seed}, ${editCount} saved changes, ${Object.keys(accounts.users).length}/${MAX_ACCOUNTS} accounts`)
 );
+
+}
+start();

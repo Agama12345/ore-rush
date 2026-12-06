@@ -1,2 +1,2 @@
-Multiplayer: konta (nazwa + hasło, e-mail opcjonalny, max 3 konta na serwerze)
-Świat serwera zapisuje się, a gracz wraca tam, gdzie skończył grę
+Serwer multiplayer: komenda stop w oknie serwera, zapis kont i świata w chmurze (gist)
+Naprawione zacinanie myszki/gry przy lawie pod ziemią

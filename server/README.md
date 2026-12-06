@@ -16,3 +16,10 @@ W grze: menu → 🌐 Multiplayer → adres `ws://IP:8080`.
 - `accounts.json` – konta i miejsce, w którym gracz skończył grę (wraca tam po zalogowaniu).
 Pliki zapisują się co 10 s i przy zamknięciu serwera. Katalog można zmienić zmienną `DATA_DIR`.
 Uwaga: darmowy hosting bez dysku (np. Render) kasuje te pliki przy restarcie.
+
+## Zapis w chmurze (Render i inne hostingi bez dysku)
+Na darmowym Renderze pliki znikają po każdym restarcie. Żeby konta i świat zostawały:
+1. Wejdź na https://gist.github.com i utwórz **secret gist** (dowolna nazwa pliku, np. `start.txt`, treść `x`). Skopiuj jego ID z adresu (ciąg po nazwie użytkownika).
+2. Na https://github.com/settings/tokens utwórz token (classic) z samym uprawnieniem **gist**.
+3. W Renderze: serwis → **Environment** → dodaj `GIST_ID` (to ID) i `GITHUB_TOKEN` (token). Nigdzie indziej tokena nie wklejaj.
+4. Zapisz. Serwer od tej pory zapisuje konta i świat do gista (co ok. 20 s i przy zamknięciu) i wczytuje je po starcie.

@@ -19,6 +19,7 @@ if not exist node_modules (
 echo.
 echo === Serwer Ore Rush dziala. W grze: Multiplayer, adres ws://localhost:8080 ===
 echo === Znajomi: ws://TWOJ_IP:8080 (przekieruj port 8080 na routerze) ===
+echo === Wpisz  stop  i Enter, aby zapisac swiat i wylaczyc serwer. Komenda  list  pokazuje graczy. ===
 echo.
 node index.js
 pause

@@ -2958,6 +2958,7 @@ export class VoxelGame {
           const z = pz + dz;
           const id = this.getBlock(x, y, z);
           if (!isLiquid(id)) continue;
+          if (y < 0) continue; // natural lava and water below ground stay still (flowing there only caused constant chunk rebuilds and lag)
           if (this.stillHasFlow(x, y, z, id)) this.fluidQueue.add(`${x},${y},${z}`);
         }
       }
