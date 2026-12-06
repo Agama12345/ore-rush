@@ -298,3 +298,13 @@ export function floodFill(image: ImageData, x: number, y: number, hex: string) {
     stack.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
   }
 }
+
+/** the saved skin as a PNG data URL (what other players receive in multiplayer), or null for the default skin */
+export function skinDataUrl(): string | null {
+  try {
+    const raw = window.localStorage.getItem(KEY);
+    return raw && raw.startsWith("data:image/png;base64,") && raw.length < 28000 ? raw : null;
+  } catch {
+    return null;
+  }
+}

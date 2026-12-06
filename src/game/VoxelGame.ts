@@ -62,8 +62,9 @@ import {
   villagesNear,
 } from "./worldgen";
 import { SoundEngine, type Material } from "./audio";
-import { loadSkinAsync, skinToCanvas } from "./skin";
+import { loadSkinAsync, skinDataUrl, skinToCanvas } from "./skin";
 import { NetClient, type NetAuth, type NetPlayer, type NetSpawn } from "./net";
+import { createRemoteRig, type RemoteRig } from "./remotePlayer";
 
 export type GameScreen = "menu" | "playing" | "paused" | "over";
 export type GameMode = "survival" | "sprint" | "creative" | "cold";
@@ -132,7 +133,7 @@ const FAR_VIEW = 1000;
 const SAVE_KEY = "oreRush.save.v1";
 
 export type ContainerType = "inventory" | "table" | "furnace" | "chest";
-export type SlotArea = "inv" | "craft" | "result" | "fIn" | "fFuel" | "fOut" | "chest";
+export type SlotArea = "inv" | "craft" | "result" | "fIn" | "fFuel" | "fOut" | "chest" | "armor";
 export const CHEST_SLOTS = 27;
 export type ContainerUI = {
   container: ContainerType | null;
@@ -142,6 +143,8 @@ export type ContainerUI = {
   result: { id: number; count: number } | null;
   furnace: { input: HotbarSlot; fuel: HotbarSlot; output: HotbarSlot; burn: number; cook: number } | null;
   chest: HotbarSlot[] | null;
+  /** worn chestplate item id, 0 = none */
+  armor: number;
 };
 type FurnaceState = { input: HotbarSlot; fuel: HotbarSlot; output: HotbarSlot; burn: number; burnMax: number; cook: number };
 
@@ -421,7 +424,7 @@ export class VoxelGame {
   private netMute = 0;
   private netPosTimer = 0;
   private remoteRoot = new THREE.Group();
-  private remotePlayers = new Map<number, { group: THREE.Group; limbs: THREE.Mesh[]; target: THREE.Vector3; yaw: number; pitch: number; head: THREE.Object3D; moved: number; last: THREE.Vector3 }>();
+  private remotePlayers = new Map<number, { group: THREE.Group; limbs: THREE.Object3D[]; target: THREE.Vector3; yaw: number; pitch: number; head: THREE.Object3D; moved: number; last: THREE.Vector3; rig: RemoteRig }>();
   /** lowest y that the chunk meshes include (0 = surface only) */
   private deepWindow = 0;
   /** desktop app: after some frames the game checks that the canvas is not blank (white/black) and tells the launcher */
@@ -814,15 +817,16 @@ export class VoxelGame {
     const client = new NetClient();
     let welcome: { seed: number; edits: [number, number, number, number][]; spawn: NetSpawn | null } | null = null;
     const players: NetPlayer[] = [];
-    await client.connect(url, auth, {
+    await client.connect(url, { ...auth, skin: skinDataUrl() ?? undefined }, {
       onWelcome: (info) => {
         welcome = { seed: info.seed, edits: info.edits, spawn: info.spawn };
         players.push(...info.players);
       },
       onJoin: (p) => {
-        this.addRemotePlayer(p.id, p.name);
+        this.addRemotePlayer(p.id, p.name, p.skin, p.armor);
         this.cb.onChat?.("", `${p.name} dołączył do gry`);
       },
+      onArmor: (id, armor) => this.remotePlayers.get(id)?.rig.setArmor(armor),
       onLeave: (id) => this.removeRemotePlayer(id),
       onPos: (p) => {
         const r = this.remotePlayers.get(p.id);
@@ -844,8 +848,9 @@ export class VoxelGame {
     if (!welcome) throw new Error("Serwer nie wysłał świata.");
     this.net = client;
     this.startRun("creative", welcome);
+    client.sendArmor(this.armorItem);
     for (const p of players) {
-      this.addRemotePlayer(p.id, p.name);
+      this.addRemotePlayer(p.id, p.name, p.skin, p.armor);
       const r = this.remotePlayers.get(p.id);
       if (r) {
         r.group.position.set(p.x, p.y, p.z);
@@ -873,65 +878,33 @@ export class VoxelGame {
     this.net?.sendChat(text);
   }
 
-  private addRemotePlayer(id: number, name: string) {
+  /** creative inventory: put on a chestplate (or 0 = take it off) directly */
+  equipArmor(id: number) {
+    if (id !== 0 && ARMOR_POINTS[id] === undefined) return;
+    this.setArmor(id);
+    this.sfx.slot();
+    this.emitStats(true);
+  }
+
+  /** wear (or take off, id 0) a chestplate and tell the other players */
+  private setArmor(id: number) {
+    this.armorItem = id;
+    this.net?.sendArmor(id);
+  }
+
+  private addRemotePlayer(id: number, name: string, skin?: string | null, armor?: number) {
     if (this.remotePlayers.has(id)) return;
-    let hash = 0;
-    for (const ch of name + id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-    const shirt = new THREE.Color().setHSL((hash % 360) / 360, 0.55, 0.45);
-    const mat = (c: THREE.ColorRepresentation) => new THREE.MeshBasicMaterial({ color: c });
-    const skin = mat(0xe0ac84);
-    const group = new THREE.Group();
-    const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      mesh.position.set(x, y, z);
-      return mesh;
-    };
-    group.add(box(0.5, 0.7, 0.26, mat(shirt), 0, 1.05, 0));
-    const head = new THREE.Group();
-    head.position.set(0, 1.62, 0);
-    head.add(box(0.46, 0.46, 0.46, skin, 0, 0, 0));
-    head.add(box(0.5, 0.18, 0.5, mat(0x3a2a1a), 0, 0.2, 0.01));
-    head.add(box(0.1, 0.07, 0.02, mat(0x222222), -0.1, 0.02, -0.235));
-    head.add(box(0.1, 0.07, 0.02, mat(0x222222), 0.1, 0.02, -0.235));
-    group.add(head);
-    const limbs: THREE.Mesh[] = [];
-    const limb = (m: THREE.Material, x: number, y: number, h: number) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(x, y, 0);
-      const mesh = box(0.22, h, 0.22, m, 0, -h / 2 + 0.05, 0);
-      pivot.add(mesh);
-      group.add(pivot);
-      limbs.push(pivot as unknown as THREE.Mesh);
-    };
-    limb(skin, -0.37, 1.38, 0.7);
-    limb(skin, 0.37, 1.38, 0.7);
-    limb(mat(0x2b3a6a), -0.13, 0.7, 0.7);
-    limb(mat(0x2b3a6a), 0.13, 0.7, 0.7);
-    // name tag
-    const canvas = document.createElement("canvas");
-    canvas.width = 256;
-    canvas.height = 48;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "rgba(0,0,0,0.55)";
-    ctx.fillRect(0, 0, 256, 48);
-    ctx.fillStyle = "#fff";
-    ctx.font = "bold 28px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(name, 128, 34);
-    const tex = new THREE.CanvasTexture(canvas);
-    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-    tag.scale.set(1.4, 0.26, 1);
-    tag.position.set(0, 2.15, 0);
-    tag.renderOrder = 10;
-    group.add(tag);
-    this.remoteRoot.add(group);
-    this.remotePlayers.set(id, { group, limbs, target: new THREE.Vector3(), yaw: 0, pitch: 0, head, moved: 0, last: new THREE.Vector3() });
+    const rig = createRemoteRig(name, skin ?? null);
+    rig.setArmor(armor ?? 0);
+    this.remoteRoot.add(rig.group);
+    this.remotePlayers.set(id, { group: rig.group, limbs: rig.limbs, target: new THREE.Vector3(), yaw: 0, pitch: 0, head: rig.head, moved: 0, last: new THREE.Vector3(), rig });
   }
 
   private removeRemotePlayer(id: number) {
     const r = this.remotePlayers.get(id);
     if (!r) return;
     this.remoteRoot.remove(r.group);
+    r.rig.dispose();
     this.remotePlayers.delete(id);
   }
 
@@ -1495,7 +1468,7 @@ export class VoxelGame {
       // 5b. Put on armor
       if (ARMOR_POINTS[slot.id] !== undefined) {
         const worn = this.armorItem;
-        this.armorItem = slot.id;
+        this.setArmor(slot.id);
         if (slot.count > 0) {
           slot.count -= 1;
           if (slot.count <= 0) slot.id = 0;
@@ -2172,6 +2145,23 @@ export class VoxelGame {
       this.takeResult(button === "shift");
       return;
     }
+    if (area === "armor") {
+      const held = this.cursor;
+      const heldArmor = held.count !== 0 && ARMOR_POINTS[held.id] !== undefined;
+      if (heldArmor) {
+        const old = this.armorItem;
+        this.setArmor(held.id);
+        held.id = old;
+        held.count = old ? 1 : 0;
+      } else if ((held.id === 0 || held.count === 0) && this.armorItem) {
+        held.id = this.armorItem;
+        held.count = 1;
+        this.setArmor(0);
+      } else return;
+      this.sfx.slot();
+      this.emitStats(true);
+      return;
+    }
     const slot = this.slotRef(area, index);
     if (!slot) return;
     const cur = this.cursor;
@@ -2420,6 +2410,7 @@ export class VoxelGame {
           }
         : null,
       chest: this.container === "chest" ? (this.chestSlots() ?? []).map((slot) => ({ ...slot })) : null,
+      armor: this.armorItem,
     };
   }
 

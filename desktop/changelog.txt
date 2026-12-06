@@ -1,2 +1,2 @@
-Serwer multiplayer: komenda stop w oknie serwera, zapis kont i świata w chmurze (gist)
-Naprawione zacinanie myszki/gry przy lawie pod ziemią
+Multiplayer: widać skiny innych graczy i ich pancerz
+Ekwipunek z postacią i slotem na pancerz (survival), zakładka Postać w kreatywnym

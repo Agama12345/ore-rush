@@ -1,13 +1,14 @@
 /* Multiplayer client: talks to server/index.js over a WebSocket. The server owns the world seed and the list of
    changed blocks; this class only moves messages. */
-export type NetPlayer = { id: number; name: string; x: number; y: number; z: number; yaw: number; pitch: number };
+export type NetPlayer = { id: number; name: string; skin?: string | null; armor?: number; x: number; y: number; z: number; yaw: number; pitch: number };
 
-export type NetAuth = { mode: "login" | "register"; name: string; password: string; email?: string };
+export type NetAuth = { mode: "login" | "register"; name: string; password: string; email?: string; skin?: string; armor?: number };
 export type NetSpawn = { x: number; y: number; z: number; yaw: number; pitch: number };
 
 export type NetHandlers = {
   onWelcome(info: { id: number; name: string; seed: number; edits: [number, number, number, number][]; players: NetPlayer[]; spawn: NetSpawn | null }): void;
-  onJoin(player: { id: number; name: string }): void;
+  onJoin(player: { id: number; name: string; skin?: string | null; armor?: number }): void;
+  onArmor(id: number, armor: number): void;
   onLeave(id: number): void;
   onPos(player: Omit<NetPlayer, "name">): void;
   onEdit(x: number, y: number, z: number, block: number): void;
@@ -76,7 +77,10 @@ export class NetClient {
             ws.close();
             break;
           case "join":
-            handlers.onJoin({ id: m.id, name: String(m.name) });
+            handlers.onJoin({ id: m.id, name: String(m.name), skin: m.skin || null, armor: m.armor || 0 });
+            break;
+          case "armor":
+            handlers.onArmor(m.id, m.a || 0);
             break;
           case "leave":
             handlers.onLeave(m.id);
@@ -103,6 +107,9 @@ export class NetClient {
   }
   sendEdit(x: number, y: number, z: number, b: number) {
     this.send({ t: "edit", x, y, z, b });
+  }
+  sendArmor(armor: number) {
+    this.send({ t: "armor", a: armor });
   }
   sendChat(text: string) {
     this.send({ t: "chat", text });

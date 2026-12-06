@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { CREATIVE_GROUPS, RECIPES, displayName, recipeNeeds, type Recipe } from "../game/items";
+import { ARMOR_POINTS, CREATIVE_GROUPS, I, RECIPES, displayName, recipeNeeds, type Recipe } from "../game/items";
+import { ARMOR_COLOR } from "../game/remotePlayer";
+import { loadSkin } from "../game/skin";
 import type { ContainerUI, GameMode, HotbarSlot, SlotArea } from "../game/VoxelGame";
 import { t } from "../game/i18n";
 import { BlockIcon, PixelButton, cx } from "./ui";
@@ -17,6 +19,7 @@ type Props = {
   onClick: (area: SlotArea, index: number, button: Click) => void;
   onFill: (recipeId: string) => void;
   onPick: (blockId: number) => void;
+  onEquip: (itemId: number) => void;
   onSelectSlot: (index: number) => void;
   onClose: () => void;
 };
@@ -90,9 +93,46 @@ function Flame({ level }: { level: number }) {
   );
 }
 
-export default function Inventory({ ui, hotbar, backpack, selected, mode, touch, canCraft, onClick, onFill, onPick, onSelectSlot, onClose }: Props) {
+/** front view of the player: the saved skin, with the chestplate painted over the torso and shoulders */
+function Doll({ armor, scale = 5 }: { armor: number; scale?: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d")!;
+    ctx.imageSmoothingEnabled = false;
+    const sheet = document.createElement("canvas");
+    sheet.width = 64;
+    sheet.height = 64;
+    sheet.getContext("2d")!.putImageData(loadSkin(), 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const part = (sx: number, sy: number, w: number, h: number, dx: number, dy: number) => ctx.drawImage(sheet, sx, sy, w, h, dx * scale, dy * scale, w * scale, h * scale);
+    part(8, 8, 8, 8, 4, 0); // head
+    part(20, 20, 8, 12, 4, 8); // torso
+    part(44, 20, 4, 12, 0, 8); // right arm (left on the screen)
+    part(36, 52, 4, 12, 12, 8); // left arm
+    part(4, 20, 4, 12, 4, 20); // right leg
+    part(20, 52, 4, 12, 8, 20); // left leg
+    const color = ARMOR_COLOR[armor];
+    if (color !== undefined) {
+      ctx.fillStyle = "#" + color.toString(16).padStart(6, "0");
+      ctx.globalAlpha = 0.9;
+      ctx.fillRect(4 * scale, 8 * scale, 8 * scale, 11 * scale);
+      ctx.fillRect(0, 8 * scale, 4 * scale, 4 * scale);
+      ctx.fillRect(12 * scale, 8 * scale, 4 * scale, 4 * scale);
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = "#000";
+      ctx.fillRect(4 * scale, 17 * scale, 8 * scale, 2 * scale);
+      ctx.globalAlpha = 1;
+    }
+  }, [armor, scale]);
+  return <canvas ref={ref} width={16 * scale} height={32 * scale} className="shrink-0" style={{ imageRendering: "pixelated" }} />;
+}
+
+export default function Inventory({ ui, hotbar, backpack, selected, mode, touch, canCraft, onClick, onFill, onPick, onEquip, onSelectSlot, onClose }: Props) {
   const creative = mode === "creative";
   const [group, setGroup] = useState(0);
+  const [view, setView] = useState<"palette" | "character">("palette");
   const [showAll, setShowAll] = useState(false);
   const [single, setSingle] = useState(false);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
@@ -161,16 +201,43 @@ export default function Inventory({ ui, hotbar, backpack, selected, mode, touch,
           <>
             <div className="mb-2 flex flex-wrap gap-1">
               {CREATIVE_GROUPS.map((entry, index) => (
-                <button key={entry.name} type="button" onClick={() => setGroup(index)} className={cx("mc-tab", index === group && "mc-tab-on")}>
+                <button
+                  key={entry.name}
+                  type="button"
+                  onClick={() => {
+                    setGroup(index);
+                    setView("palette");
+                  }}
+                  className={cx("mc-tab", view === "palette" && index === group && "mc-tab-on")}
+                >
                   <BlockIcon id={entry.items[0]} size={18} />
                 </button>
               ))}
+              <button type="button" title="Postać i pancerz" onClick={() => setView("character")} className={cx("mc-tab", view === "character" && "mc-tab-on")}>
+                <span className="text-[15px] leading-none">🧍</span>
+              </button>
             </div>
-            <div className="mc-inset grid max-h-[40vh] grid-cols-9 gap-[3px] overflow-y-auto p-1.5">
-              {CREATIVE_GROUPS[group].items.map((id) => (
-                <Slot key={id} slot={{ id, count: 1 }} size={slotSize} onAction={() => onPick(id)} />
-              ))}
-            </div>
+            {view === "character" ? (
+              <div className="mc-inset flex flex-wrap items-center justify-center gap-5 p-3">
+                <Doll armor={ui.armor} scale={6} />
+                <div>
+                  <p className="mc-label">Pancerz</p>
+                  <div className="flex gap-[3px]">
+                    <Slot slot={null} size={slotSize} label="✕" onAction={() => onEquip(0)} />
+                    {[I.LEATHER_COAT, I.GOLD_CHESTPLATE, I.IRON_CHESTPLATE, I.DIAMOND_CHESTPLATE].map((id) => (
+                      <Slot key={id} slot={{ id, count: 1 }} size={slotSize} highlight={ui.armor === id} onAction={() => onEquip(id)} />
+                    ))}
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#555]">{ui.armor ? `${displayName(ui.armor)} · ${ARMOR_POINTS[ui.armor]} pkt` : "Bez pancerza"}</p>
+                </div>
+              </div>
+            ) : (
+              <div className="mc-inset grid max-h-[40vh] grid-cols-9 gap-[3px] overflow-y-auto p-1.5">
+                {CREATIVE_GROUPS[group].items.map((id) => (
+                  <Slot key={id} slot={{ id, count: 1 }} size={slotSize} onAction={() => onPick(id)} />
+                ))}
+              </div>
+            )}
             <p className="mc-label mt-2">{t("hotbar")} · {t("creativeTip")}</p>
             <div className="grid grid-cols-9 gap-[3px]">
               {hotbar.map((slot, index) => (
@@ -181,6 +248,16 @@ export default function Inventory({ ui, hotbar, backpack, selected, mode, touch,
         ) : (
           <>
             <div className="flex flex-col gap-3 md:flex-row">
+              {/* the player with the armour slot */}
+              {ui.container !== "furnace" && ui.container !== "chest" && ui.container !== "table" && (
+                <div className="mc-inset flex items-center justify-center gap-3 p-3">
+                  <Doll armor={ui.armor} />
+                  <div className="flex flex-col items-center gap-1">
+                    <span className="mc-label">Pancerz</span>
+                    <Slot slot={ui.armor ? { id: ui.armor, count: 1 } : null} size={slotSize} label="🛡" onAction={click("armor", 0)} />
+                  </div>
+                </div>
+              )}
               {/* crafting / smelting / storage area */}
               <div className="mc-inset flex min-h-[150px] flex-1 items-center justify-center gap-3 p-3">
                 {ui.container === "chest" && ui.chest ? (

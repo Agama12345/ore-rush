@@ -208,7 +208,7 @@ async function authenticate(m, ip) {
 let wss;
 async function start() {
   await loadCloud();
-  wss = new WebSocketServer({ port: PORT, maxPayload: 16 * 1024 });
+  wss = new WebSocketServer({ port: PORT, maxPayload: 64 * 1024 });
   attach();
 }
 
@@ -219,6 +219,8 @@ const broadcast = (msg, exceptId) => {
   const data = JSON.stringify(msg);
   players.forEach((p, id) => id !== exceptId && p.ws.readyState === 1 && p.ws.send(data));
 };
+const cleanSkin = (s) => (typeof s === "string" && s.length < 30000 && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s) ? s : null);
+const cleanArmor = (a) => (Number.isInteger(a) && a <= 0 && a > -5000 ? a : 0);
 const num = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 
 function attach() {
@@ -260,11 +262,11 @@ wss.on("connection", (ws, req) => {
         joined = true;
         const name = result.user.name;
         const last = result.user.last;
-        players.set(id, { ws, name, account: result.key, x: last ? last.x : 0, y: last ? last.y : 0, z: last ? last.z : 0, yaw: last ? last.yaw : 0, pitch: last ? last.pitch : 0, has: !!last });
+        players.set(id, { ws, name, skin: cleanSkin(m.skin), armor: cleanArmor(m.armor), account: result.key, x: last ? last.x : 0, y: last ? last.y : 0, z: last ? last.z : 0, yaw: last ? last.yaw : 0, pitch: last ? last.pitch : 0, has: !!last });
         const list = [];
-        players.forEach((p, pid) => pid !== id && list.push({ id: pid, name: p.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }));
+        players.forEach((p, pid) => pid !== id && list.push({ id: pid, name: p.name, skin: p.skin, armor: p.armor, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }));
         send(ws, { t: "welcome", id, name, seed: world.seed, edits: world.edits, players: list, spawn: last || null });
-        broadcast({ t: "join", id, name }, id);
+        broadcast({ t: "join", id, name, skin: players.get(id).skin, armor: players.get(id).armor }, id);
         console.log(`+ ${name} (#${id}) joined, ${players.size} online`);
       } catch (error) {
         console.log("auth error:", error.message);
@@ -287,6 +289,9 @@ wss.on("connection", (ws, req) => {
       me.pitch = num(m.pitch, -3, 3);
       me.has = true;
       broadcast({ t: "pos", id, x: me.x, y: me.y, z: me.z, yaw: me.yaw, pitch: me.pitch }, id);
+    } else if (m.t === "armor") {
+      me.armor = cleanArmor(m.a);
+      broadcast({ t: "armor", id, a: me.armor }, id);
     } else if (m.t === "edit") {
       const x = Math.floor(num(m.x, -1e6, 1e6));
       const y = Math.floor(num(m.y, -1000, 999));
