@@ -363,7 +363,7 @@ type Mob = {
 };
 
 type Arrow = { mesh: THREE.Mesh; vel: THREE.Vector3; life: number };
-type ItemDrop = { mesh: THREE.Mesh; id: number; count: number; age: number; baseY: number };
+type ItemDrop = { mesh: THREE.Mesh; id: number; count: number; age: number; baseY: number; vel?: THREE.Vector3 };
 type VoxelHit = { x: number; y: number; z: number; nx: number; ny: number; nz: number };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -2409,15 +2409,6 @@ export class VoxelGame {
         : null,
       chest: this.container === "chest" ? (this.chestSlots() ?? []).map((slot) => ({ ...slot })) : null,
     };
-  }
-
-  dropHeld() {
-    const slot = this.hotbar[this.selected];
-    if (!slot || slot.id === 0 || slot.count < 0) return;
-    slot.id = 0;
-    slot.count = 0;
-    this.refreshHandModel();
-    this.emitStats(true);
   }
 
   private eatHeld() {
@@ -4488,7 +4479,7 @@ export class VoxelGame {
     drops.forEach((drop) => this.spawnItemDrop(drop.id, drop.count, x, y, z));
   }
 
-  private spawnItemDrop(id: number, count: number, x: number, y: number, z: number) {
+  private spawnItemDrop(id: number, count: number, x: number, y: number, z: number): ItemDrop {
     // walk down from the broken cell until we hit something solid, so the item rests on the ground
     let fy = y;
     while (fy > 0 && !isSolid(this.getBlock(x, fy - 1, z))) fy--;
@@ -4505,7 +4496,33 @@ export class VoxelGame {
     const baseY = fy + 0.3;
     mesh.position.set(x + 0.5 + jitterX, baseY, z + 0.5 + jitterZ);
     this.dropRoot.add(mesh);
-    this.itemDrops.push({ mesh, id, count, age: 0, baseY });
+    const drop: ItemDrop = { mesh, id, count, age: 0, baseY };
+    this.itemDrops.push(drop);
+    return drop;
+  }
+
+  /** Q throws the held item (one piece, or the whole stack with Ctrl+Q) in front of the player */
+  dropHeld(whole = false) {
+    const slot = this.hotbar[this.selected];
+    if (!slot || slot.id === 0 || slot.count === 0) return;
+    const infinite = slot.count < 0;
+    const amount = infinite || !whole ? 1 : slot.count;
+    const p = this.player;
+    const dir = new THREE.Vector3(-Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch));
+    const drop = this.spawnItemDrop(slot.id, amount, Math.floor(p.pos.x), Math.floor(p.pos.y + 1), Math.floor(p.pos.z));
+    drop.mesh.position.set(p.pos.x + dir.x * 0.5, p.pos.y + EYE_HEIGHT - 0.3, p.pos.z + dir.z * 0.5);
+    drop.vel = new THREE.Vector3(dir.x * 5.2, dir.y * 4 + 2.2, dir.z * 5.2);
+    drop.age = -1.6; // can be picked up again only after it has flown away
+    if (!infinite) {
+      slot.count -= amount;
+      if (slot.count <= 0) {
+        slot.id = 0;
+        slot.count = 0;
+        this.refreshHandModel();
+      }
+    }
+    this.triggerSwing();
+    this.emitStats(true);
   }
 
   private removeItemDrop(index: number) {
@@ -4529,7 +4546,28 @@ export class VoxelGame {
       const drop = this.itemDrops[i];
       drop.age += dt;
       drop.mesh.rotation.y += dt * 2;
-      drop.mesh.position.y = drop.baseY + Math.sin(drop.age * 3) * 0.06;
+      if (drop.vel) {
+        // a thrown item flies in an arc until it lands
+        const pos = drop.mesh.position;
+        const v = drop.vel;
+        v.y -= 18 * dt;
+        const nx = pos.x + v.x * dt;
+        const nz = pos.z + v.z * dt;
+        if (isSolid(this.getBlock(Math.floor(nx), Math.floor(pos.y), Math.floor(pos.z)))) v.x = 0;
+        else pos.x = nx;
+        if (isSolid(this.getBlock(Math.floor(pos.x), Math.floor(pos.y), Math.floor(nz)))) v.z = 0;
+        else pos.z = nz;
+        const ny = pos.y + v.y * dt;
+        if (v.y <= 0 && isSolid(this.getBlock(Math.floor(pos.x), Math.floor(ny - 0.3), Math.floor(pos.z)))) {
+          drop.baseY = Math.floor(ny - 0.3) + 1 + 0.3;
+          pos.y = drop.baseY;
+          drop.vel = undefined;
+        } else if (isSolid(this.getBlock(Math.floor(pos.x), Math.floor(ny + 0.2), Math.floor(pos.z))) && v.y > 0) v.y = 0;
+        else pos.y = ny;
+        v.x *= 1 - Math.min(1, 0.6 * dt);
+        v.z *= 1 - Math.min(1, 0.6 * dt);
+        if (pos.y < WORLD_MIN) drop.age = 999;
+      } else drop.mesh.position.y = drop.baseY + Math.sin(drop.age * 3) * 0.06;
       if (drop.age > 300) {
         this.removeItemDrop(i);
         continue;
@@ -4798,7 +4836,7 @@ export class VoxelGame {
     this.keys.add(e.code);
     if (e.code === "Space" && !e.repeat) this.jump();
     if (e.code === "KeyF" && !e.repeat) this.toggleFly();
-    if (e.code === "KeyQ" && !e.repeat) this.place();
+    if (e.code === "KeyQ" && !e.repeat) this.dropHeld(this.keys.has("ControlLeft") || this.keys.has("ControlRight"));
     if (e.code.startsWith("Digit")) {
       const index = Number(e.code.slice(5)) - 1;
       if (index >= 0 && index < this.hotbar.length) this.selectSlot(index);

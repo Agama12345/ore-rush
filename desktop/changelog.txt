@@ -1,3 +1,1 @@
-Pochodnie i kwiaty w ręce wyglądają poprawnie (płaski obrazek zamiast kostki)
-Kwiaty i trawę można stawiać tylko na ziemi/trawie, nie na piasku
-Świat ma głębokość 800 bloków
+Klawisz Q wyrzuca przedmiot z ręki (Ctrl+Q cały stack); przedmiot leci łukiem i można go podnieść

@@ -120,7 +120,7 @@ const D: Record<string, Entry> = {
   "hint.sprint": { en: "glowing ore = score + extra time", pl: "świecące rudy = punkty i dodatkowy czas" },
   "hint.survival": { en: "punch a tree for wood · E opens crafting", pl: "uderzaj w drzewo po drewno · E – crafting" },
   "hint.creative": { en: "E opens the block palette · F flies", pl: "E – paleta bloków · F – latanie" },
-  strip: { en: "LMB mine/attack · RMB place/use · 1–9 · wheel · E inventory", pl: "LPM kop/atak · PPM stawiaj/użyj · 1–9 · kółko · E ekwipunek" },
+  strip: { en: "LMB mine/attack · RMB place/use · 1–9 · wheel · E inventory · Q drop", pl: "LPM kop/atak · PPM stawiaj/użyj · 1–9 · kółko · E ekwipunek · Q wyrzuć" },
   stripFly: { en: " · F fly", pl: " · F latanie" },
   bareHands: { en: "Bare hands", pl: "Puste ręce" },
   fly: { en: "FLY", pl: "LOT" },
