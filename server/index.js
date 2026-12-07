@@ -213,12 +213,24 @@ const MAIL_FROM = process.env.MAIL_FROM;
 const MAIL_API = process.env.MAIL_API || "https://api.brevo.com";
 const MAIL_WEBHOOK_URL = process.env.MAIL_WEBHOOK_URL; // Google Apps Script that sends through your own Gmail
 const MAIL_WEBHOOK_SECRET = process.env.MAIL_WEBHOOK_SECRET || "";
-const mailOn = !!(MAIL_WEBHOOK_URL || (MAIL_API_KEY && MAIL_FROM));
+const SMTP_HOST = process.env.SMTP_HOST; // e.g. smtp-mail.outlook.com (Outlook), smtp.gmail.com
+const SMTP_USER = process.env.SMTP_USER;
+const SMTP_PASS = process.env.SMTP_PASS;
+const SMTP_PORT = Number(process.env.SMTP_PORT || 587);
+const mailOn = !!(MAIL_WEBHOOK_URL || (SMTP_HOST && SMTP_USER && SMTP_PASS) || (MAIL_API_KEY && MAIL_FROM));
+let smtp = null;
 const resets = new Map(); // account key -> { hash, expires, tries, sentAt }
 const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
 
 async function sendMail(to, subject, text) {
   if (!mailOn) return false;
+  if (!MAIL_WEBHOOK_URL && SMTP_HOST) {
+    if (!smtp) {
+      smtp = require("nodemailer").createTransport({ host: SMTP_HOST, port: SMTP_PORT, secure: SMTP_PORT === 465, auth: { user: SMTP_USER, pass: SMTP_PASS }, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000 });
+    }
+    await smtp.sendMail({ from: `"Ore Rush" <${process.env.MAIL_FROM || SMTP_USER}>`, to, subject, text });
+    return true;
+  }
   if (MAIL_WEBHOOK_URL) {
     const hook = await fetch(MAIL_WEBHOOK_URL, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ secret: MAIL_WEBHOOK_SECRET, to, subject, text }) });
     const answer = (await hook.text()).trim();

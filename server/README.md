@@ -44,3 +44,8 @@ Najprościej, bez rejestracji w żadnej usłudze i bez podawania adresu: wysyłk
 
 Alternatywa: Brevo (https://www.brevo.com, wymaga adresu firmy) – zmienne `MAIL_API_KEY` i `MAIL_FROM`.
 Bez żadnej z tych opcji kod pojawia się tylko w oknie serwera (właściciel serwera może go przekazać).
+
+## Wysyłka przez Outlook / Hotmail (SMTP)
+Zmienne środowiskowe serwera: `SMTP_HOST=smtp-mail.outlook.com`, `SMTP_PORT=587`, `SMTP_USER=twój adres@outlook.com`, `SMTP_PASS=hasło aplikacji`.
+Hasło aplikacji tworzysz w koncie Microsoft: Zabezpieczenia → Opcje zabezpieczeń zaawansowanych → Hasła aplikacji (wymaga włączonej weryfikacji dwuetapowej).
+Uwaga: darmowy Render blokuje porty SMTP, więc ta opcja działa na serwerze uruchomionym u Ciebie (`start.bat`) albo na hostingu z otwartym SMTP.

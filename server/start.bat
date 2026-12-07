@@ -12,7 +12,7 @@ echo Pobieram Node.js (jednorazowo, ok. 30 MB)...
 powershell -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest https://nodejs.org/dist/v20.18.0/node-v20.18.0-win-x64.zip -OutFile node.zip; Expand-Archive node.zip -DestinationPath nodetmp -Force; Move-Item nodetmp\node-v20.18.0-win-x64 node -Force; Remove-Item node.zip, nodetmp -Recurse -Force"
 set "PATH=%~dp0node;%PATH%"
 :run
-if not exist node_modules (
+if not exist node_modules\nodemailer (
   echo Instaluje biblioteki...
   call npm install --omit=dev
 )
