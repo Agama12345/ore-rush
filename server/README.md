@@ -23,3 +23,13 @@ Na darmowym Renderze pliki znikają po każdym restarcie. Żeby konta i świat z
 2. Na https://github.com/settings/tokens utwórz token (classic) z samym uprawnieniem **gist**.
 3. W Renderze: serwis → **Environment** → dodaj `GIST_ID` (to ID) i `GITHUB_TOKEN` (token). Nigdzie indziej tokena nie wklejaj.
 4. Zapisz. Serwer od tej pory zapisuje konta i świat do gista (co ok. 20 s i przy zamknięciu) i wczytuje je po starcie.
+
+## Odzyskiwanie hasła i konta (kod na e-mail)
+W oknie Multiplayer: **Zapomniałem hasła** (nazwa konta + e-mail) albo **Odzyskaj konto** (sam e-mail). Na e-mail przychodzi 6-cyfrowy kod (ważny 10 minut), po wpisaniu go ustawiasz nowe hasło.
+Działa tylko dla kont założonych z e-mailem. Jeden e-mail = jedno konto.
+
+Żeby serwer mógł wysyłać e-maile (darmowo, bez własnej domeny):
+1. Załóż konto na https://www.brevo.com (darmowy plan: 300 maili dziennie).
+2. W Brevo dodaj i potwierdź adres nadawcy (Senders) oraz utwórz klucz API (SMTP & API → API Keys).
+3. Ustaw zmienne środowiskowe serwera (na Renderze: Environment): `MAIL_API_KEY` (klucz) i `MAIL_FROM` (potwierdzony adres nadawcy). Klucza nie wklejaj nigdzie indziej.
+Bez tych zmiennych kod pojawia się tylko w oknie serwera (właściciel serwera może go przekazać).

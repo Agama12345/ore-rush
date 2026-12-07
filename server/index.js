@@ -187,6 +187,7 @@ async function authenticate(m, ip) {
     if (Object.keys(accounts.users).length >= MAX_ACCOUNTS) return { error: `Limit kont na tym serwerze (${MAX_ACCOUNTS}) jest wyczerpany.` };
     const email = String(m.email || "").trim();
     if (email && !EMAIL_RE.test(email)) return { error: "Niepoprawny adres e-mail." };
+    if (email && Object.values(accounts.users).some((u) => u.email && u.email.toLowerCase() === email.toLowerCase())) return { error: "Ten e-mail jest już użyty przy innym koncie." };
     const salt = crypto.randomBytes(16).toString("hex");
     accounts.users[key] = { name, salt, hash: await hashPassword(password, salt), email, created: Date.now(), last: null };
     accountsDirty = true;
@@ -202,6 +203,82 @@ async function authenticate(m, ip) {
     return { error: "Zła nazwa lub hasło." };
   }
   return { key, user };
+}
+
+/* ---------- password reset by e-mail code ----------
+   Mail goes out through the Brevo HTTP API (free plan, no domain needed): set MAIL_API_KEY and MAIL_FROM
+   (an e-mail address verified in Brevo). Without them the code is only printed in the server window. */
+const MAIL_API_KEY = process.env.MAIL_API_KEY;
+const MAIL_FROM = process.env.MAIL_FROM;
+const MAIL_API = process.env.MAIL_API || "https://api.brevo.com";
+const mailOn = !!(MAIL_API_KEY && MAIL_FROM);
+const resets = new Map(); // account key -> { hash, expires, tries, sentAt }
+const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
+
+async function sendMail(to, subject, text) {
+  if (!mailOn) return false;
+  const res = await fetch(`${MAIL_API}/v3/smtp/email`, {
+    method: "POST",
+    headers: { "api-key": MAIL_API_KEY, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ sender: { name: "Ore Rush", email: MAIL_FROM }, to: [{ email: to }], subject, textContent: text }),
+  });
+  if (!res.ok) throw new Error("mail HTTP " + res.status);
+  return true;
+}
+
+/* by "name" + e-mail (forgot the password) or by e-mail alone (recover the account) */
+async function resetRequest(m, ip) {
+  const generic = { ok: true, text: mailOn ? "Jeśli dane się zgadzają, na ten e-mail wysłano kod (ważny 10 minut)." : "Ten serwer nie wysyła e-maili. Kod pojawił się w oknie serwera – poproś właściciela serwera o jego przekazanie." };
+  const email = String(m.email || "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return { ok: false, text: "Wpisz poprawny adres e-mail." };
+  if (tooManyFailures(ip)) return { ok: false, text: "Za dużo prób. Spróbuj za kilka minut." };
+  noteFailure(ip); // every request counts, so nobody can spam codes
+  const name = String(m.name || "").trim().toLowerCase();
+  const key = Object.keys(accounts.users).find((k) => (accounts.users[k].email || "").toLowerCase() === email && (!name || k === name));
+  if (!key) return generic;
+  const old = resets.get(key);
+  if (old && Date.now() - old.sentAt < 60_000) return { ok: false, text: "Kod został już wysłany. Następny możesz poprosić po minucie." };
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+  resets.set(key, { hash: sha(code + key), expires: Date.now() + 10 * 60_000, tries: 0, sentAt: Date.now() });
+  const user = accounts.users[key];
+  const text = `Cześć ${user.name}!\n\nKod do zresetowania hasła w Ore Rush: ${code}\nNazwa Twojego konta: ${user.name}\nKod jest ważny 10 minut. Jeśli to nie Ty, zignoruj tę wiadomość.`;
+  try {
+    if (!(await sendMail(user.email, "Ore Rush – kod odzyskiwania konta", text))) console.log(`[KOD] konto ${user.name}: ${code} (e-mail nie jest skonfigurowany)`);
+  } catch (error) {
+    console.log("could not send the e-mail:", error.message);
+    return { ok: false, text: "Nie udało się wysłać e-maila. Spróbuj później." };
+  }
+  return generic;
+}
+
+async function resetConfirm(m, ip) {
+  const email = String(m.email || "").trim().toLowerCase();
+  const name = String(m.name || "").trim().toLowerCase();
+  const code = String(m.code || "").trim();
+  const password = String(m.password || "");
+  if (password.length < 4 || password.length > 64) return { ok: false, text: "Hasło musi mieć 4–64 znaków." };
+  if (tooManyFailures(ip)) return { ok: false, text: "Za dużo prób. Spróbuj za kilka minut." };
+  const key = Object.keys(accounts.users).find((k) => (accounts.users[k].email || "").toLowerCase() === email && (!name || k === name));
+  const entry = key && resets.get(key);
+  const fail = (text) => {
+    noteFailure(ip);
+    return { ok: false, text };
+  };
+  if (!entry || Date.now() > entry.expires) return fail("Kod jest błędny lub wygasł.");
+  entry.tries++;
+  if (entry.tries > 5) {
+    resets.delete(key);
+    return fail("Za dużo błędnych kodów. Poproś o nowy.");
+  }
+  if (!/^\d{6}$/.test(code) || !crypto.timingSafeEqual(Buffer.from(sha(code + key)), Buffer.from(entry.hash))) return fail("Kod jest błędny lub wygasł.");
+  const salt = crypto.randomBytes(16).toString("hex");
+  accounts.users[key].salt = salt;
+  accounts.users[key].hash = await hashPassword(password, salt);
+  accountsDirty = true;
+  saveAll();
+  resets.delete(key);
+  console.log(`password reset: ${accounts.users[key].name}`);
+  return { ok: true, text: `Hasło zmienione. Zaloguj się na konto „${accounts.users[key].name}”.`, name: accounts.users[key].name };
 }
 
 /* ---------- connections ---------- */
@@ -240,6 +317,19 @@ wss.on("connection", (ws, req) => {
     }
     if (!m || typeof m.t !== "string") return;
 
+    if ((m.t === "reset-request" || m.t === "reset-confirm") && !joined && !authing) {
+      authing = true;
+      try {
+        const result = m.t === "reset-request" ? await resetRequest(m, ip) : await resetConfirm(m, ip);
+        send(ws, { t: "reset-result", kind: m.t, ...result });
+      } catch (error) {
+        console.log("reset error:", error.message);
+        send(ws, { t: "reset-result", kind: m.t, ok: false, text: "Błąd serwera." });
+      } finally {
+        authing = false;
+      }
+      return;
+    }
     if (m.t === "auth" && !joined && !authing) {
       authing = true;
       try {

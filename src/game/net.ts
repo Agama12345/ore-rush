@@ -119,3 +119,35 @@ export class NetClient {
     this.ws = null;
   }
 }
+
+/** one-shot request to the server (password reset by e-mail code): asks, waits for the answer and hangs up */
+export function resetCall(url: string, message: Record<string, string>): Promise<{ ok: boolean; text: string }> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (result: { ok: boolean; text: string }) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      try {
+        ws.close();
+      } catch {}
+      resolve(result);
+    };
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(url);
+    } catch {
+      return resolve({ ok: false, text: "Zły adres serwera." });
+    }
+    const timer = window.setTimeout(() => finish({ ok: false, text: "Serwer nie odpowiada." }), 15000);
+    ws.onopen = () => ws.send(JSON.stringify(message));
+    ws.onerror = () => finish({ ok: false, text: "Nie można połączyć się z serwerem." });
+    ws.onclose = () => finish({ ok: false, text: "Połączenie z serwerem zostało przerwane." });
+    ws.onmessage = (event) => {
+      try {
+        const m = JSON.parse(String(event.data));
+        if (m.t === "reset-result") finish({ ok: !!m.ok, text: String(m.text || "") });
+      } catch {}
+    };
+  });
+}

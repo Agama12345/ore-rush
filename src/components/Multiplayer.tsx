@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { NetAuth } from "../game/net";
+import { resetCall, type NetAuth } from "../game/net";
 
 export type ChatLine = { id: number; name: string; text: string };
 
@@ -20,17 +20,58 @@ export function MultiplayerDialog({
     }
   };
   const [url, setUrl] = useState(() => read("orerush-server", "ws://localhost:8080"));
-  const [mode, setMode] = useState<"login" | "register">(() => (read("orerush-has-account", "") ? "login" : "register"));
+  const [mode, setMode] = useState<"login" | "register" | "forgot" | "recover">(() => (read("orerush-has-account", "") ? "login" : "register"));
   const [nick, setNick] = useState(() => read("orerush-account", defaultName || ""));
   const [password, setPassword] = useState("");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
+  const [step, setStep] = useState<"ask" | "code">("ask");
+  const [code, setCode] = useState("");
+
+  const address = () => {
+    let a = url.trim();
+    if (!/^wss?:\/\//i.test(a)) a = "ws://" + a;
+    if (a.startsWith("ws://") && !/:\d+(\/|$)/.test(a)) a += ":8080";
+    return a;
+  };
+
+  const goto = (m: typeof mode) => {
+    setMode(m);
+    setError("");
+    setInfo("");
+    setStep("ask");
+    setCode("");
+    setPassword("");
+  };
+
+  /* forgot the password (name + e-mail) / recover the account (e-mail only): ask for a code, then set a new password */
+  const submitReset = async () => {
+    setBusy(true);
+    setError("");
+    setInfo("");
+    const base = { name: mode === "forgot" ? nick.trim() : "", email: email.trim() };
+    const result =
+      step === "ask"
+        ? await resetCall(address(), { t: "reset-request", ...base })
+        : await resetCall(address(), { t: "reset-confirm", ...base, code: code.trim(), password });
+    setBusy(false);
+    if (!result.ok) return setError(result.text);
+    if (step === "ask") {
+      setInfo(result.text);
+      setStep("code");
+    } else {
+      setInfo(result.text);
+      setPassword("");
+      setCode("");
+      setStep("ask");
+      setMode("login");
+    }
+  };
 
   const submit = async () => {
-    let address = url.trim();
-    if (!/^wss?:\/\//i.test(address)) address = "ws://" + address;
-    if (address.startsWith("ws://") && !/:\d+(\/|$)/.test(address)) address += ":8080";
+    const addr = address();
     setBusy(true);
     setError("");
     try {
@@ -38,7 +79,7 @@ export function MultiplayerDialog({
         localStorage.setItem("orerush-server", url.trim());
         localStorage.setItem("orerush-account", nick.trim());
       } catch {}
-      await onConnect(address, { mode, name: nick.trim(), password, email: email.trim() });
+      await onConnect(addr, { mode: mode === "register" ? "register" : "login", name: nick.trim(), password, email: email.trim() });
       try {
         localStorage.setItem("orerush-has-account", "1");
       } catch {}
@@ -55,52 +96,93 @@ export function MultiplayerDialog({
       <div className="w-full max-w-[420px] rounded-2xl border-2 border-ink/20 bg-paper p-5 text-ink shadow-2xl">
         <h2 className="font-pixel text-lg uppercase">🌐 Multiplayer</h2>
         <p className="mt-1 text-sm text-ink/70">Wspólny świat. Zapisuje się razem z miejscem, w którym skończyłeś grę.</p>
-        <div className="mt-3 flex gap-2">
-          {(["login", "register"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setMode(m);
-                setError("");
-              }}
-              className={`flex-1 rounded-lg border-2 px-3 py-1.5 font-pixel text-xs uppercase ${mode === m ? "border-ink bg-gold" : "border-ink/20"}`}
-            >
-              {m === "login" ? "Zaloguj" : "Załóż konto"}
-            </button>
-          ))}
-        </div>
-        <label className={label}>Nazwa konta</label>
-        <input value={nick} maxLength={16} autoComplete="username" onChange={(e) => setNick(e.target.value)} className={field} />
-        <label className={label}>Hasło</label>
-        <input
-          type="password"
-          value={password}
-          maxLength={64}
-          autoComplete={mode === "login" ? "current-password" : "new-password"}
-          onChange={(e) => setPassword(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && !busy && submit()}
-          className={field}
-        />
-        {mode === "register" && (
+        {mode === "login" || mode === "register" ? (
+          <div className="mt-3 flex gap-2">
+            {(["login", "register"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                disabled={busy}
+                onClick={() => goto(m)}
+                className={`flex-1 rounded-lg border-2 px-3 py-1.5 font-pixel text-xs uppercase ${mode === m ? "border-ink bg-gold" : "border-ink/20"}`}
+              >
+                {m === "login" ? "Zaloguj" : "Załóż konto"}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <h3 className="mt-3 font-pixel text-sm uppercase">{mode === "forgot" ? "Zapomniałem hasła" : "Odzyskaj konto"}</h3>
+        )}
+        {(mode === "login" || mode === "register" || mode === "forgot") && (
           <>
-            <label className={label}>E-mail (nieobowiązkowy)</label>
-            <input type="email" value={email} maxLength={100} onChange={(e) => setEmail(e.target.value)} className={field} />
-            <p className="mt-1 text-xs text-ink/55">E-mail jest tylko zapisany przy koncie (do kontaktu). Gra nie wysyła żadnych wiadomości, więc nie odzyska hasła.</p>
+            <label className={label}>Nazwa konta</label>
+            <input value={nick} maxLength={16} autoComplete="username" onChange={(e) => setNick(e.target.value)} className={field} />
           </>
         )}
+        {(mode === "login" || mode === "register") && (
+          <>
+            <label className={label}>Hasło</label>
+            <input
+              type="password"
+              value={password}
+              maxLength={64}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              onChange={(e) => setPassword(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !busy && submit()}
+              className={field}
+            />
+          </>
+        )}
+        {(mode === "register" || mode === "forgot" || mode === "recover") && (
+          <>
+            <label className={label}>{mode === "register" ? "E-mail (nieobowiązkowy, potrzebny do odzyskania konta)" : "E-mail przypisany do konta"}</label>
+            <input type="email" value={email} maxLength={100} onChange={(e) => setEmail(e.target.value)} className={field} />
+          </>
+        )}
+        {mode === "recover" && <p className="mt-1 text-xs text-ink/55">Nie pamiętasz nazwy konta? Wpisz sam e-mail. Nazwę znajdziesz w wiadomości z kodem.</p>}
+        {(mode === "forgot" || mode === "recover") && step === "code" && (
+          <>
+            <label className={label}>Kod z e-maila</label>
+            <input value={code} inputMode="numeric" maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} className={`${field} font-mono tracking-widest`} />
+            <label className={label}>Nowe hasło</label>
+            <input type="password" value={password} maxLength={64} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} className={field} />
+          </>
+        )}
+        {mode === "register" && <p className="mt-1 text-xs text-ink/55">Na e-mail przyjdzie kod, gdy zapomnisz hasła. Bez e-maila hasła nie da się odzyskać.</p>}
         <label className={label}>Adres serwera</label>
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="ws://adres:8080" className={`${field} font-mono text-sm`} />
+        {info && <p className="mt-3 rounded-lg bg-green-100 px-3 py-2 text-sm font-semibold text-green-800">{info}</p>}
         {error && <p className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
         <div className="mt-4 flex gap-2">
-          <button type="button" disabled={busy} onClick={submit} className="flex-1 rounded-xl bg-gold px-4 py-2.5 font-pixel text-sm uppercase text-ink disabled:opacity-60">
-            {busy ? "Łączenie…" : mode === "login" ? "Zaloguj i graj" : "Załóż konto i graj"}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={mode === "forgot" || mode === "recover" ? submitReset : submit}
+            className="flex-1 rounded-xl bg-gold px-4 py-2.5 font-pixel text-sm uppercase text-ink disabled:opacity-60"
+          >
+            {busy
+              ? "Łączenie…"
+              : mode === "login"
+                ? "Zaloguj i graj"
+                : mode === "register"
+                  ? "Załóż konto i graj"
+                  : step === "ask"
+                    ? "Wyślij kod na e-mail"
+                    : "Ustaw nowe hasło"}
           </button>
           <button type="button" disabled={busy} onClick={onClose} className="rounded-xl border-2 border-ink/20 px-4 py-2.5 font-pixel text-sm uppercase">
             Anuluj
           </button>
         </div>
+        {mode === "login" && (
+          <div className="mt-3 flex justify-between text-xs">
+            <button type="button" disabled={busy} onClick={() => goto("forgot")} className="underline">Zapomniałem hasła</button>
+            <button type="button" disabled={busy} onClick={() => goto("recover")} className="underline">Odzyskaj konto</button>
+          </div>
+        )}
+        {(mode === "forgot" || mode === "recover") && (
+          <button type="button" disabled={busy} onClick={() => goto("login")} className="mt-3 text-xs underline">← Wróć do logowania</button>
+        )}
       </div>
     </div>
   );
