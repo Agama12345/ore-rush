@@ -211,12 +211,20 @@ async function authenticate(m, ip) {
 const MAIL_API_KEY = process.env.MAIL_API_KEY;
 const MAIL_FROM = process.env.MAIL_FROM;
 const MAIL_API = process.env.MAIL_API || "https://api.brevo.com";
-const mailOn = !!(MAIL_API_KEY && MAIL_FROM);
+const MAIL_WEBHOOK_URL = process.env.MAIL_WEBHOOK_URL; // Google Apps Script that sends through your own Gmail
+const MAIL_WEBHOOK_SECRET = process.env.MAIL_WEBHOOK_SECRET || "";
+const mailOn = !!(MAIL_WEBHOOK_URL || (MAIL_API_KEY && MAIL_FROM));
 const resets = new Map(); // account key -> { hash, expires, tries, sentAt }
 const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
 
 async function sendMail(to, subject, text) {
   if (!mailOn) return false;
+  if (MAIL_WEBHOOK_URL) {
+    const hook = await fetch(MAIL_WEBHOOK_URL, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ secret: MAIL_WEBHOOK_SECRET, to, subject, text }) });
+    const answer = (await hook.text()).trim();
+    if (!hook.ok || answer !== "ok") throw new Error("mail webhook: " + answer.slice(0, 80));
+    return true;
+  }
   const res = await fetch(`${MAIL_API}/v3/smtp/email`, {
     method: "POST",
     headers: { "api-key": MAIL_API_KEY, "content-type": "application/json", accept: "application/json" },

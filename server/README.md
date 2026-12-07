@@ -28,8 +28,19 @@ Na darmowym Renderze pliki znikają po każdym restarcie. Żeby konta i świat z
 W oknie Multiplayer: **Zapomniałem hasła** (nazwa konta + e-mail) albo **Odzyskaj konto** (sam e-mail). Na e-mail przychodzi 6-cyfrowy kod (ważny 10 minut), po wpisaniu go ustawiasz nowe hasło.
 Działa tylko dla kont założonych z e-mailem. Jeden e-mail = jedno konto.
 
-Żeby serwer mógł wysyłać e-maile (darmowo, bez własnej domeny):
-1. Załóż konto na https://www.brevo.com (darmowy plan: 300 maili dziennie).
-2. W Brevo dodaj i potwierdź adres nadawcy (Senders) oraz utwórz klucz API (SMTP & API → API Keys).
-3. Ustaw zmienne środowiskowe serwera (na Renderze: Environment): `MAIL_API_KEY` (klucz) i `MAIL_FROM` (potwierdzony adres nadawcy). Klucza nie wklejaj nigdzie indziej.
-Bez tych zmiennych kod pojawia się tylko w oknie serwera (właściciel serwera może go przekazać).
+Najprościej, bez rejestracji w żadnej usłudze i bez podawania adresu: wysyłka przez **własnego Gmaila** (Google Apps Script, do ok. 100 maili dziennie).
+1. Wejdź na https://script.google.com → **Nowy projekt**, usuń zawartość i wklej:
+
+       function doPost(e) {
+         var d = JSON.parse(e.postData.contents);
+         if (d.secret !== "TWOJE_TAJNE_HASLO") return ContentService.createTextOutput("no");
+         MailApp.sendEmail(d.to, d.subject, d.text);
+         return ContentService.createTextOutput("ok");
+       }
+
+   Zamień `TWOJE_TAJNE_HASLO` na wymyślone długie hasło.
+2. **Wdróż → Nowe wdrożenie → Aplikacja internetowa**; „Wykonaj jako: Ja", „Kto ma dostęp: Wszyscy". Zatwierdź uprawnienia (wysyłanie maili) i skopiuj adres aplikacji internetowej (kończy się na `/exec`).
+3. Na serwerze (na Renderze: Environment) ustaw `MAIL_WEBHOOK_URL` (ten adres) i `MAIL_WEBHOOK_SECRET` (to samo tajne hasło).
+
+Alternatywa: Brevo (https://www.brevo.com, wymaga adresu firmy) – zmienne `MAIL_API_KEY` i `MAIL_FROM`.
+Bez żadnej z tych opcji kod pojawia się tylko w oknie serwera (właściciel serwera może go przekazać).
