@@ -144,6 +144,7 @@ export default function App() {
   const [showSkin, setShowSkin] = useState(false);
   const [showMulti, setShowMulti] = useState(false);
   const [chat, setChat] = useState<ChatLine[]>([]);
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const chatOpenRef = useRef(false);
   const chatId = useRef(0);
@@ -196,6 +197,7 @@ export default function App() {
           flashTimer.current = window.setTimeout(() => setFlash(null), kind === "start" ? 1250 : 700);
         },
         onRunEnd: setRunResult,
+        onRecoveryKey: setRecoveryKey,
         onChat: (name, text) => setChat((prev) => [...prev.slice(-40), { id: ++chatId.current, name, text }]),
         onNetClosed: (reason) => {
           setChat((prev) => [...prev, { id: ++chatId.current, name: "", text: reason }]);
@@ -510,6 +512,24 @@ export default function App() {
           onSkin={() => setShowSkin(true)}
           onMultiplayer={() => setShowMulti(true)}
         />
+      )}
+
+      {recoveryKey && (
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4">
+          <div className="w-full max-w-[420px] rounded-2xl border-2 border-ink/20 bg-paper p-5 text-center text-ink shadow-2xl">
+            <h2 className="font-pixel text-lg uppercase">🔑 Klucz odzyskiwania</h2>
+            <p className="mt-2 text-sm">Zapisz ten klucz. Jeśli zapomnisz hasła, tylko z nim je zresetujesz. Pokazuje się <b>tylko raz</b>.</p>
+            <p className="mt-3 select-all rounded-lg bg-white px-3 py-3 font-mono text-2xl font-bold tracking-widest">{recoveryKey}</p>
+            <div className="mt-4 flex gap-2">
+              <button type="button" className="flex-1 rounded-xl border-2 border-ink/20 px-3 py-2 font-pixel text-xs uppercase" onClick={() => navigator.clipboard?.writeText(recoveryKey).catch(() => {})}>
+                Kopiuj
+              </button>
+              <button type="button" className="flex-1 rounded-xl bg-gold px-3 py-2 font-pixel text-xs uppercase" onClick={() => setRecoveryKey(null)}>
+                Zapisałem
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {showMulti && screen === "menu" && <MultiplayerDialog defaultName={name} onConnect={connectServer} onClose={() => setShowMulti(false)} />}

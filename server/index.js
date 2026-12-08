@@ -154,7 +154,23 @@ require("node:readline")
       shutdown();
     } else if (cmd === "list") {
       console.log(players.size ? [...players.values()].map((p) => p.name).join(", ") : "Nikogo nie ma online.");
-    } else if (cmd) console.log("Komendy: stop (wyłącz serwer), list (kto jest online)");
+    } else if (cmd.startsWith("reset ")) {
+      // reset <nazwa> <nowe hasło>: the server owner can always set a new password
+      const [, who, ...rest] = line.trim().split(/\s+/);
+      const target = accounts.users[String(who || "").toLowerCase()];
+      const pass = rest.join(" ");
+      if (!target || pass.length < 4) console.log("Użycie: reset <nazwa konta> <nowe hasło (min. 4 znaki)>");
+      else {
+        const salt = crypto.randomBytes(16).toString("hex");
+        hashPassword(pass, salt).then((hash) => {
+          target.salt = salt;
+          target.hash = hash;
+          accountsDirty = true;
+          saveAll();
+          console.log(`Hasło konta ${target.name} zmienione.`);
+        });
+      }
+    } else if (cmd) console.log("Komendy: stop (wyłącz serwer), list (kto jest online), reset <nazwa> <hasło> (nowe hasło dla konta)");
   })
   .on("close", () => {});
 process.on("SIGTERM", shutdown);
@@ -301,6 +317,41 @@ async function resetConfirm(m, ip) {
   return { ok: true, text: `Hasło zmienione. Zaloguj się na konto „${accounts.users[key].name}”.`, name: accounts.users[key].name };
 }
 
+/* ---------- recovery key (works without any e-mail) ----------
+   Every account gets a one-time recovery key like ABCD-EFGH-JKLM, shown to the player once. With the account name and
+   that key the password can be reset at any time. Only a hash of the key is stored. */
+const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function newRecoveryKey(user) {
+  let key = "";
+  for (let i = 0; i < 12; i++) key += KEY_ALPHABET[crypto.randomInt(0, KEY_ALPHABET.length)];
+  const salt = crypto.randomBytes(16).toString("hex");
+  user.recovery = { salt, hash: sha(key + salt) };
+  accountsDirty = true;
+  return `${key.slice(0, 4)}-${key.slice(4, 8)}-${key.slice(8)}`;
+}
+const normKey = (text) => String(text || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+async function resetWithKey(m, ip) {
+  const key = String(m.name || "").trim().toLowerCase();
+  const user = accounts.users[key];
+  const password = String(m.password || "");
+  if (password.length < 4 || password.length > 64) return { ok: false, text: "Hasło musi mieć 4–64 znaków." };
+  if (tooManyFailures(ip)) return { ok: false, text: "Za dużo prób. Spróbuj za kilka minut." };
+  const given = normKey(m.key);
+  const ok = user && user.recovery && given.length === 12 && crypto.timingSafeEqual(Buffer.from(sha(given + user.recovery.salt)), Buffer.from(user.recovery.hash));
+  if (!ok) {
+    noteFailure(ip);
+    return { ok: false, text: "Nazwa konta lub klucz odzyskiwania się nie zgadza." };
+  }
+  const salt = crypto.randomBytes(16).toString("hex");
+  user.salt = salt;
+  user.hash = await hashPassword(password, salt);
+  const fresh = newRecoveryKey(user); // the old key is used up
+  saveAll();
+  console.log(`password reset with recovery key: ${user.name}`);
+  return { ok: true, text: `Hasło zmienione. Twój NOWY klucz odzyskiwania: ${fresh} – zapisz go, stary już nie działa.`, key: fresh };
+}
+
 /* ---------- connections ---------- */
 let wss;
 async function start() {
@@ -337,10 +388,10 @@ wss.on("connection", (ws, req) => {
     }
     if (!m || typeof m.t !== "string") return;
 
-    if ((m.t === "reset-request" || m.t === "reset-confirm") && !joined && !authing) {
+    if ((m.t === "reset-request" || m.t === "reset-confirm" || m.t === "reset-key") && !joined && !authing) {
       authing = true;
       try {
-        const result = m.t === "reset-request" ? await resetRequest(m, ip) : await resetConfirm(m, ip);
+        const result = m.t === "reset-request" ? await resetRequest(m, ip) : m.t === "reset-key" ? await resetWithKey(m, ip) : await resetConfirm(m, ip);
         send(ws, { t: "reset-result", kind: m.t, ...result });
       } catch (error) {
         console.log("reset error:", error.message);
@@ -375,7 +426,9 @@ wss.on("connection", (ws, req) => {
         players.set(id, { ws, name, skin: cleanSkin(m.skin), armor: cleanArmor(m.armor), account: result.key, x: last ? last.x : 0, y: last ? last.y : 0, z: last ? last.z : 0, yaw: last ? last.yaw : 0, pitch: last ? last.pitch : 0, has: !!last });
         const list = [];
         players.forEach((p, pid) => pid !== id && list.push({ id: pid, name: p.name, skin: p.skin, armor: p.armor, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }));
-        send(ws, { t: "welcome", id, name, seed: world.seed, edits: world.edits, players: list, spawn: last || null });
+        const recoveryKey = result.user.recovery ? null : newRecoveryKey(result.user); // shown once, only when the account has none yet
+        if (recoveryKey) saveAll();
+        send(ws, { t: "welcome", id, name, recoveryKey, seed: world.seed, edits: world.edits, players: list, spawn: last || null });
         broadcast({ t: "join", id, name, skin: players.get(id).skin, armor: players.get(id).armor }, id);
         console.log(`+ ${name} (#${id}) joined, ${players.size} online`);
       } catch (error) {

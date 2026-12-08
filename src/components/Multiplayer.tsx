@@ -29,6 +29,8 @@ export function MultiplayerDialog({
   const [info, setInfo] = useState("");
   const [step, setStep] = useState<"ask" | "code">("ask");
   const [code, setCode] = useState("");
+  const [recKey, setRecKey] = useState("");
+  const [byMail, setByMail] = useState(false);
 
   const address = () => {
     let a = url.trim();
@@ -44,6 +46,22 @@ export function MultiplayerDialog({
     setStep("ask");
     setCode("");
     setPassword("");
+    setRecKey("");
+    setByMail(false);
+  };
+
+  /* forgot the password: account name + recovery key (shown at sign-up) -> new password */
+  const submitKey = async () => {
+    setBusy(true);
+    setError("");
+    setInfo("");
+    const result = await resetCall(address(), { t: "reset-key", name: nick.trim(), key: recKey.trim(), password });
+    setBusy(false);
+    if (!result.ok) return setError(result.text);
+    setInfo(result.text);
+    setPassword("");
+    setRecKey("");
+    setMode("login");
   };
 
   /* forgot the password (name + e-mail) / recover the account (e-mail only): ask for a code, then set a new password */
@@ -111,7 +129,7 @@ export function MultiplayerDialog({
             ))}
           </div>
         ) : (
-          <h3 className="mt-3 font-pixel text-sm uppercase">{mode === "forgot" ? "Zapomniałem hasła" : "Odzyskaj konto"}</h3>
+          <h3 className="mt-3 font-pixel text-sm uppercase">{mode === "forgot" ? "Zapomniałem hasła" : "Odzyskaj konto (e-mail)"}</h3>
         )}
         {(mode === "login" || mode === "register" || mode === "forgot") && (
           <>
@@ -133,14 +151,23 @@ export function MultiplayerDialog({
             />
           </>
         )}
-        {(mode === "register" || mode === "forgot" || mode === "recover") && (
+        {mode === "forgot" && !byMail && (
+          <>
+            <label className={label}>Klucz odzyskiwania</label>
+            <input value={recKey} maxLength={14} placeholder="ABCD-EFGH-JKLM" onChange={(e) => setRecKey(e.target.value.toUpperCase())} className={`${field} font-mono tracking-wider`} />
+            <label className={label}>Nowe hasło</label>
+            <input type="password" value={password} maxLength={64} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} className={field} />
+            <p className="mt-1 text-xs text-ink/55">Klucz dostałeś przy zakładaniu konta (lub przy pierwszym logowaniu na starym koncie). Nie masz go? Użyj e-maila poniżej.</p>
+          </>
+        )}
+        {(mode === "register" || (mode === "forgot" && byMail) || mode === "recover") && (
           <>
             <label className={label}>{mode === "register" ? "E-mail (nieobowiązkowy, potrzebny do odzyskania konta)" : "E-mail przypisany do konta"}</label>
             <input type="email" value={email} maxLength={100} onChange={(e) => setEmail(e.target.value)} className={field} />
           </>
         )}
         {mode === "recover" && <p className="mt-1 text-xs text-ink/55">Nie pamiętasz nazwy konta? Wpisz sam e-mail. Nazwę znajdziesz w wiadomości z kodem.</p>}
-        {(mode === "forgot" || mode === "recover") && step === "code" && (
+        {((mode === "forgot" && byMail) || mode === "recover") && step === "code" && (
           <>
             <label className={label}>Kod z e-maila</label>
             <input value={code} inputMode="numeric" maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} className={`${field} font-mono tracking-widest`} />
@@ -148,7 +175,7 @@ export function MultiplayerDialog({
             <input type="password" value={password} maxLength={64} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} className={field} />
           </>
         )}
-        {mode === "register" && <p className="mt-1 text-xs text-ink/55">Na e-mail przyjdzie kod, gdy zapomnisz hasła. Bez e-maila hasła nie da się odzyskać.</p>}
+        {mode === "register" && <p className="mt-1 text-xs text-ink/55">Po założeniu konta dostaniesz klucz odzyskiwania (zapisz go). E-mail jest dodatkową drogą odzyskania konta.</p>}
         <label className={label}>Adres serwera</label>
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="ws://adres:8080" className={`${field} font-mono text-sm`} />
         {info && <p className="mt-3 rounded-lg bg-green-100 px-3 py-2 text-sm font-semibold text-green-800">{info}</p>}
@@ -157,7 +184,7 @@ export function MultiplayerDialog({
           <button
             type="button"
             disabled={busy}
-            onClick={mode === "forgot" || mode === "recover" ? submitReset : submit}
+            onClick={mode === "forgot" && !byMail ? submitKey : mode === "forgot" || mode === "recover" ? submitReset : submit}
             className="flex-1 rounded-xl bg-gold px-4 py-2.5 font-pixel text-sm uppercase text-ink disabled:opacity-60"
           >
             {busy
@@ -166,6 +193,8 @@ export function MultiplayerDialog({
                 ? "Zaloguj i graj"
                 : mode === "register"
                   ? "Załóż konto i graj"
+                  : mode === "forgot" && !byMail
+                    ? "Ustaw nowe hasło"
                   : step === "ask"
                     ? "Wyślij kod na e-mail"
                     : "Ustaw nowe hasło"}
@@ -179,6 +208,11 @@ export function MultiplayerDialog({
             <button type="button" disabled={busy} onClick={() => goto("forgot")} className="underline">Zapomniałem hasła</button>
             <button type="button" disabled={busy} onClick={() => goto("recover")} className="underline">Odzyskaj konto</button>
           </div>
+        )}
+        {mode === "forgot" && (
+          <button type="button" disabled={busy} onClick={() => setByMail(!byMail)} className="mt-3 block text-xs underline">
+            {byMail ? "Mam klucz odzyskiwania" : "Nie mam klucza – kod na e-mail"}
+          </button>
         )}
         {(mode === "forgot" || mode === "recover") && (
           <button type="button" disabled={busy} onClick={() => goto("login")} className="mt-3 text-xs underline">← Wróć do logowania</button>

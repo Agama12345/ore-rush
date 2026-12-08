@@ -1,2 +1,3 @@
+Klucz odzyskiwania konta (reset hasła bez e-maila)
 Multiplayer: Zapomniałem hasła i Odzyskaj konto (kod z e-maila)
 Skiny i pancerz graczy, ekwipunek z postacią

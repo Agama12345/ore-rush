@@ -24,7 +24,11 @@ Na darmowym Renderze pliki znikają po każdym restarcie. Żeby konta i świat z
 3. W Renderze: serwis → **Environment** → dodaj `GIST_ID` (to ID) i `GITHUB_TOKEN` (token). Nigdzie indziej tokena nie wklejaj.
 4. Zapisz. Serwer od tej pory zapisuje konta i świat do gista (co ok. 20 s i przy zamknięciu) i wczytuje je po starcie.
 
-## Odzyskiwanie hasła i konta (kod na e-mail)
+## Klucz odzyskiwania (bez e-maila)
+Przy założeniu konta gracz dostaje klucz `XXXX-XXXX-XXXX` (pokazuje się raz – trzeba go zapisać). Gdy zapomni hasła: Multiplayer -> **Zapomniałem hasła** -> nazwa konta + klucz + nowe hasło. Po resecie dostaje nowy klucz. Starsze konta dostają klucz przy najbliższym logowaniu.
+Właściciel serwera może też zresetować hasło w konsoli serwera: `reset <nazwa> <nowehaslo>`.
+
+## Odzyskiwanie hasła i konta (kod na e-mail, opcjonalnie)
 W oknie Multiplayer: **Zapomniałem hasła** (nazwa konta + e-mail) albo **Odzyskaj konto** (sam e-mail). Na e-mail przychodzi 6-cyfrowy kod (ważny 10 minut), po wpisaniu go ustawiasz nowe hasło.
 Działa tylko dla kont założonych z e-mailem. Jeden e-mail = jedno konto.
 

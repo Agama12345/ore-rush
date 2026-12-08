@@ -6,7 +6,7 @@ export type NetAuth = { mode: "login" | "register"; name: string; password: stri
 export type NetSpawn = { x: number; y: number; z: number; yaw: number; pitch: number };
 
 export type NetHandlers = {
-  onWelcome(info: { id: number; name: string; seed: number; edits: [number, number, number, number][]; players: NetPlayer[]; spawn: NetSpawn | null }): void;
+  onWelcome(info: { id: number; name: string; recoveryKey: string | null; seed: number; edits: [number, number, number, number][]; players: NetPlayer[]; spawn: NetSpawn | null }): void;
   onJoin(player: { id: number; name: string; skin?: string | null; armor?: number }): void;
   onArmor(id: number, armor: number): void;
   onLeave(id: number): void;
@@ -67,7 +67,7 @@ export class NetClient {
               const [x, y, z] = key.split(",").map(Number);
               if ([x, y, z].every(Number.isFinite)) edits.push([x, y, z, m.edits[key]]);
             }
-            handlers.onWelcome({ id: m.id, name: String(m.name || auth.name), seed: m.seed, edits, players: m.players || [], spawn: m.spawn && Number.isFinite(m.spawn.x) ? m.spawn : null });
+            handlers.onWelcome({ id: m.id, name: String(m.name || auth.name), recoveryKey: typeof m.recoveryKey === "string" ? m.recoveryKey : null, seed: m.seed, edits, players: m.players || [], spawn: m.spawn && Number.isFinite(m.spawn.x) ? m.spawn : null });
             settled = true;
             resolve();
             break;
@@ -121,10 +121,10 @@ export class NetClient {
 }
 
 /** one-shot request to the server (password reset by e-mail code): asks, waits for the answer and hangs up */
-export function resetCall(url: string, message: Record<string, string>): Promise<{ ok: boolean; text: string }> {
+export function resetCall(url: string, message: Record<string, string>): Promise<{ ok: boolean; text: string; key?: string }> {
   return new Promise((resolve) => {
     let done = false;
-    const finish = (result: { ok: boolean; text: string }) => {
+    const finish = (result: { ok: boolean; text: string; key?: string }) => {
       if (done) return;
       done = true;
       window.clearTimeout(timer);
@@ -146,7 +146,7 @@ export function resetCall(url: string, message: Record<string, string>): Promise
     ws.onmessage = (event) => {
       try {
         const m = JSON.parse(String(event.data));
-        if (m.t === "reset-result") finish({ ok: !!m.ok, text: String(m.text || "") });
+        if (m.t === "reset-result") finish({ ok: !!m.ok, text: String(m.text || ""), key: typeof m.key === "string" ? m.key : undefined });
       } catch {}
     };
   });

@@ -161,6 +161,8 @@ export interface GameCallbacks {
   /** multiplayer: a chat line arrived / the connection ended */
   onChat?: (name: string, text: string) => void;
   onNetClosed?: (reason: string) => void;
+  /** shown once: the account's recovery key */
+  onRecoveryKey?: (key: string) => void;
 }
 
 /* ------------------------------------------------------------------ */
@@ -816,10 +818,12 @@ export class VoxelGame {
     this.leaveServer();
     const client = new NetClient();
     let welcome: { seed: number; edits: [number, number, number, number][]; spawn: NetSpawn | null } | null = null;
+    let recoveryKey: string | null = null;
     const players: NetPlayer[] = [];
     await client.connect(url, { ...auth, skin: skinDataUrl() ?? undefined }, {
       onWelcome: (info) => {
         welcome = { seed: info.seed, edits: info.edits, spawn: info.spawn };
+        recoveryKey = info.recoveryKey;
         players.push(...info.players);
       },
       onJoin: (p) => {
@@ -849,6 +853,7 @@ export class VoxelGame {
     this.net = client;
     this.startRun("creative", welcome);
     client.sendArmor(this.armorItem);
+    if (recoveryKey) this.cb.onRecoveryKey?.(recoveryKey);
     for (const p of players) {
       this.addRemotePlayer(p.id, p.name, p.skin, p.armor);
       const r = this.remotePlayers.get(p.id);
