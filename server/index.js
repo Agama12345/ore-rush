@@ -154,6 +154,19 @@ require("node:readline")
       shutdown();
     } else if (cmd === "list") {
       console.log(players.size ? [...players.values()].map((p) => p.name).join(", ") : "Nikogo nie ma online.");
+    } else if (cmd === "deleteall") {
+      accounts = { users: {} };
+      accountsDirty = true;
+      saveAll();
+      console.log("Wszystkie konta usunięte.");
+    } else if (cmd.startsWith("delete ")) {
+      const who = line.trim().split(/\s+/)[1].toLowerCase();
+      if (accounts.users[who]) {
+        delete accounts.users[who];
+        accountsDirty = true;
+        saveAll();
+        console.log(`Konto ${who} usunięte.`);
+      } else console.log("Nie ma takiego konta.");
     } else if (cmd.startsWith("reset ")) {
       // reset <nazwa> <nowe hasło>: the server owner can always set a new password
       const [, who, ...rest] = line.trim().split(/\s+/);
@@ -170,7 +183,7 @@ require("node:readline")
           console.log(`Hasło konta ${target.name} zmienione.`);
         });
       }
-    } else if (cmd) console.log("Komendy: stop (wyłącz serwer), list (kto jest online), reset <nazwa> <hasło> (nowe hasło dla konta)");
+    } else if (cmd) console.log("Komendy: stop (wyłącz serwer), list (kto jest online), reset <nazwa> <hasło>, delete <nazwa>, deleteall (usuń wszystkie konta)");
   })
   .on("close", () => {});
 process.on("SIGTERM", shutdown);
@@ -356,6 +369,12 @@ async function resetWithKey(m, ip) {
 let wss;
 async function start() {
   await loadCloud();
+  if (process.env.WIPE_ACCOUNTS === "1") {
+    accounts = { users: {} };
+    accountsDirty = true;
+    saveAll();
+    console.log("WIPE_ACCOUNTS=1: wszystkie konta usunięte (usuń tę zmienną po starcie).");
+  }
   wss = new WebSocketServer({ port: PORT, maxPayload: 64 * 1024 });
   attach();
 }

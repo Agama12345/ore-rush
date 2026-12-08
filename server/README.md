@@ -26,6 +26,7 @@ Na darmowym Renderze pliki znikają po każdym restarcie. Żeby konta i świat z
 
 ## Klucz odzyskiwania (bez e-maila)
 Przy założeniu konta gracz dostaje klucz `XXXX-XXXX-XXXX` (pokazuje się raz – trzeba go zapisać). Gdy zapomni hasła: Multiplayer -> **Zapomniałem hasła** -> nazwa konta + klucz + nowe hasło. Po resecie dostaje nowy klucz. Starsze konta dostają klucz przy najbliższym logowaniu.
+Usuwanie kont: `delete <nazwa>` albo `deleteall`. Na Renderze (bez konsoli) ustaw zmienną `WIPE_ACCOUNTS=1`, poczekaj na start i usuń ją.
 Właściciel serwera może też zresetować hasło w konsoli serwera: `reset <nazwa> <nowehaslo>`.
 
 ## Odzyskiwanie hasła i konta (kod na e-mail, opcjonalnie)
