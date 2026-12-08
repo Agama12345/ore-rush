@@ -1,3 +1,4 @@
+OP na serwerze: tryb gry i komenda /reset nazwa haslo
 Klucz odzyskiwania konta (reset hasła bez e-maila)
 Multiplayer: Zapomniałem hasła i Odzyskaj konto (kod z e-maila)
 Skiny i pancerz graczy, ekwipunek z postacią

@@ -114,7 +114,7 @@ export function PauseMenu({
     if (gfx.api !== "d3d12" && renderDistance > 11) onRenderDistance(11); // only the DirectX 12 mode goes above 11
   }, [gfx.api, renderDistance, onRenderDistance]);
   const sprint = stats.mode === "sprint";
-  const canSwitch = stats.mode === "survival" || stats.mode === "creative";
+  const canSwitch = (stats.mode === "survival" || stats.mode === "creative") && !stats.modeLocked;
   const [tpX, setTpX] = useState("");
   const [tpY, setTpY] = useState("");
   const [tpZ, setTpZ] = useState("");

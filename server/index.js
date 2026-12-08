@@ -218,7 +218,8 @@ async function authenticate(m, ip) {
     if (email && !EMAIL_RE.test(email)) return { error: "Niepoprawny adres e-mail." };
     if (email && Object.values(accounts.users).some((u) => u.email && u.email.toLowerCase() === email.toLowerCase())) return { error: "Ten e-mail jest już użyty przy innym koncie." };
     const salt = crypto.randomBytes(16).toString("hex");
-    accounts.users[key] = { name, salt, hash: await hashPassword(password, salt), email, created: Date.now(), last: null };
+    const first = Object.keys(accounts.users).length === 0; // the first account on a fresh server is the OP
+    accounts.users[key] = { name, salt, hash: await hashPassword(password, salt), email, created: Date.now(), last: null, ...(first ? { op: true } : {}) };
     accountsDirty = true;
     saveAll();
     console.log(`new account: ${name}`);
@@ -333,6 +334,10 @@ async function resetConfirm(m, ip) {
 /* ---------- recovery key (works without any e-mail) ----------
    Every account gets a one-time recovery key like ABCD-EFGH-JKLM, shown to the player once. With the account name and
    that key the password can be reset at any time. Only a hash of the key is stored. */
+/* OP: the first account created on the server, plus names listed in the OPS variable (comma separated) */
+const OPS = String(process.env.OPS || "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);
+const isOpUser = (key, user) => !!(user && user.op) || OPS.includes(String(key).toLowerCase());
+
 const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function newRecoveryKey(user) {
   let key = "";
@@ -447,7 +452,9 @@ wss.on("connection", (ws, req) => {
         players.forEach((p, pid) => pid !== id && list.push({ id: pid, name: p.name, skin: p.skin, armor: p.armor, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }));
         const recoveryKey = result.user.recovery ? null : newRecoveryKey(result.user); // shown once, only when the account has none yet
         if (recoveryKey) saveAll();
-        send(ws, { t: "welcome", id, name, recoveryKey, seed: world.seed, edits: world.edits, players: list, spawn: last || null });
+        const isOp = isOpUser(result.key, result.user);
+        players.get(id).op = isOp;
+        send(ws, { t: "welcome", id, name, op: isOp, recoveryKey, seed: world.seed, edits: world.edits, players: list, spawn: last || null });
         broadcast({ t: "join", id, name, skin: players.get(id).skin, armor: players.get(id).armor }, id);
         console.log(`+ ${name} (#${id}) joined, ${players.size} online`);
       } catch (error) {
@@ -493,6 +500,26 @@ wss.on("connection", (ws, req) => {
       lastChat = now;
       const text = String(m.text || "").slice(0, 200).trim();
       if (!text) return;
+      if (text.startsWith("/")) {
+        // commands are never shown to the others; /reset <name> <new password> is for OPs only
+        const reply = (line) => send(ws, { t: "chat", name: "", text: line });
+        const [cmd, who, ...rest] = text.split(/\s+/);
+        if (cmd.toLowerCase() !== "/reset") return reply("Nieznana komenda. Dostępne: /reset nazwa nowehaslo (tylko OP)");
+        if (!me.op) return reply("Tylko OP może używać tej komendy.");
+        const target = accounts.users[String(who || "").toLowerCase()];
+        const pass = rest.join(" ");
+        if (!target || pass.length < 4) return reply("Użycie: /reset nazwa nowehaslo (hasło min. 4 znaki, konto musi istnieć)");
+        const salt = crypto.randomBytes(16).toString("hex");
+        hashPassword(pass, salt).then((hash) => {
+          target.salt = salt;
+          target.hash = hash;
+          accountsDirty = true;
+          saveAll();
+          console.log(`OP ${me.name} zresetował hasło konta ${target.name}`);
+          reply(`Hasło konta ${target.name} zmienione.`);
+        });
+        return;
+      }
       console.log(`<${me.name}> ${text}`);
       broadcast({ t: "chat", name: me.name, text });
     }

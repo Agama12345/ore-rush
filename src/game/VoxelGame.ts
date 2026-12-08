@@ -75,6 +75,8 @@ export type HeldInfo = { id: number; name: string; kind: ToolKind | "block" | "m
 
 export type PublicStats = {
   mode: GameMode;
+  /** on a server only the OP may switch the game mode */
+  modeLocked: boolean;
   score: number;
   timeLeft: number;
   combo: number;
@@ -423,6 +425,7 @@ export class VoxelGame {
   private meshQueue: string[] = [];
   /* ---- multiplayer ---- */
   private net: NetClient | null = null;
+  private isOp = false;
   private netMute = 0;
   private netPosTimer = 0;
   private remoteRoot = new THREE.Group();
@@ -824,6 +827,7 @@ export class VoxelGame {
       onWelcome: (info) => {
         welcome = { seed: info.seed, edits: info.edits, spawn: info.spawn };
         recoveryKey = info.recoveryKey;
+        this.isOp = info.op;
         players.push(...info.players);
       },
       onJoin: (p) => {
@@ -1221,6 +1225,7 @@ export class VoxelGame {
   /** survival <-> creative from the pause menu (other modes have their own rules and cannot be switched) */
   switchMode(next: "survival" | "creative") {
     if (this.mode === next) return;
+    if (this.net && !this.isOp) return;
     if (this.mode !== "survival" && this.mode !== "creative") return;
     if (this.mode === "survival") this.savedAsSurvival = true;
     this.mode = next;
@@ -5011,6 +5016,7 @@ export class VoxelGame {
     const def = this.target ? BLOCKS[this.targetId] : null;
     this.cb.onStats({
       mode: this.mode,
+      modeLocked: !!this.net && !this.isOp,
       score: this.score,
       timeLeft: this.timeLeft,
       combo: this.combo,

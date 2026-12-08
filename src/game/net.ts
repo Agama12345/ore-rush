@@ -6,7 +6,7 @@ export type NetAuth = { mode: "login" | "register"; name: string; password: stri
 export type NetSpawn = { x: number; y: number; z: number; yaw: number; pitch: number };
 
 export type NetHandlers = {
-  onWelcome(info: { id: number; name: string; recoveryKey: string | null; seed: number; edits: [number, number, number, number][]; players: NetPlayer[]; spawn: NetSpawn | null }): void;
+  onWelcome(info: { id: number; name: string; recoveryKey: string | null; op: boolean; seed: number; edits: [number, number, number, number][]; players: NetPlayer[]; spawn: NetSpawn | null }): void;
   onJoin(player: { id: number; name: string; skin?: string | null; armor?: number }): void;
   onArmor(id: number, armor: number): void;
   onLeave(id: number): void;
@@ -67,7 +67,7 @@ export class NetClient {
               const [x, y, z] = key.split(",").map(Number);
               if ([x, y, z].every(Number.isFinite)) edits.push([x, y, z, m.edits[key]]);
             }
-            handlers.onWelcome({ id: m.id, name: String(m.name || auth.name), recoveryKey: typeof m.recoveryKey === "string" ? m.recoveryKey : null, seed: m.seed, edits, players: m.players || [], spawn: m.spawn && Number.isFinite(m.spawn.x) ? m.spawn : null });
+            handlers.onWelcome({ id: m.id, name: String(m.name || auth.name), op: !!m.op, recoveryKey: typeof m.recoveryKey === "string" ? m.recoveryKey : null, seed: m.seed, edits, players: m.players || [], spawn: m.spawn && Number.isFinite(m.spawn.x) ? m.spawn : null });
             settled = true;
             resolve();
             break;

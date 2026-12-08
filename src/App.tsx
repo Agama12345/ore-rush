@@ -30,6 +30,7 @@ const emptySlots = (n: number) => new Array(n).fill(0).map(() => ({ id: 0, count
 
 const EMPTY_STATS: PublicStats = {
   mode: "survival",
+  modeLocked: false,
   score: 0,
   timeLeft: 90,
   combo: 0,
