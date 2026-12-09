@@ -89,6 +89,7 @@ export const B = {
   PACKED_ICE: 80,
   BLUE_ICE: 81,
   BED: 82,
+  BED_HEAD: 85,
   COAL_BLOCK: 83,
   SPRUCE_PLANKS: 84,
 } as const;
@@ -379,6 +380,7 @@ export const BLOCKS: Record<number, BlockDef> = {
   [B.NETHERRACK]: def({ id: B.NETHERRACK, name: "Netherrack", color: 0x723636, hardness: 0.25, score: 4, tool: "pickaxe" }, { top: T.NETHERRACK }),
   [B.COAL_BLOCK]: def({ id: B.COAL_BLOCK, name: "Coal Block", color: 0x2a2a2a, hardness: 5, score: 8, tool: "pickaxe" }, { top: T.COAL_BLOCK_TILE }),
   [B.SPRUCE_PLANKS]: def({ id: B.SPRUCE_PLANKS, name: "Spruce Planks", color: 0x6e4a2a, hardness: 0.42, score: 5, tool: "axe" }, { top: T.SPRUCE_PLANKS_TILE }),
+  [B.BED_HEAD]: def({ id: B.BED_HEAD, name: "Bed", color: 0xb83b3b, hardness: 0.3, score: 6, tool: "axe", solid: false, transparent: true }, { top: T.BED_TOP, side: T.BED_SIDE }),
   [B.BED]: def({ id: B.BED, name: "Bed", color: 0xb83b3b, hardness: 0.3, score: 6, tool: "axe", solid: false, transparent: true }, { top: T.BED_TOP, side: T.BED_SIDE }),
 };export const ORE_IDS = [B.COAL, B.IRON, B.GOLD, B.REDSTONE, B.LAPIS, B.DIAMOND, B.EMERALD];
 
@@ -739,26 +741,73 @@ const birchSide: Painter = (ctx, ox, oy, rnd) => {
   speckle(ctx, ox, oy, rnd, 10, ["#b5af98"]);
 };
 
-const waterPainter: Painter = (ctx, ox, oy, rnd) => {
-  fill(ctx, ox, oy, rnd, ["#3a6fd8", "#3f76e4", "#3668cd", "#4982ef"]);
-  for (let i = 0; i < 10; i++) {
-    const y = Math.floor(rnd() * 16);
-    const x = Math.floor(rnd() * 12);
-    for (let dx = 0; dx < 3 + Math.floor(rnd() * 3); dx++) px(ctx, ox, oy, x + dx, y, "#5c93f5");
-  }
-  speckle(ctx, ox, oy, rnd, 8, ["#8fc0ff"]);
+/* ---- animated tiles: water, lava and the torch flame are repainted frame by frame (see animateAtlas) ---- */
+const TAU = Math.PI * 2;
+const hash2 = (x: number, y: number) => {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
 };
+const WATER_FRAMES = 16;
+const waterFrame = (ctx: CanvasRenderingContext2D, ox: number, oy: number, t: number) => {
+  for (let y = 0; y < 16; y++)
+    for (let x = 0; x < 16; x++) {
+      const v =
+        0.5 * Math.sin(TAU * ((x * 2 + y) / 16 + t / WATER_FRAMES)) +
+        0.35 * Math.sin(TAU * ((x - y * 3) / 16 - (t * 2) / WATER_FRAMES)) +
+        0.25 * Math.sin(TAU * ((y * 2) / 16 + t / WATER_FRAMES)) +
+        (hash2(x, y) - 0.5) * 0.12;
+      px(ctx, ox, oy, x, y, v > 0.82 ? "#a9d1ff" : v > 0.45 ? "#5c93f5" : v > -0.1 ? "#4982ef" : v > -0.6 ? "#3f76e4" : "#3668cd");
+    }
+};
+const LAVA_FRAMES = 16;
+const lavaFrame = (ctx: CanvasRenderingContext2D, ox: number, oy: number, t: number) => {
+  for (let y = 0; y < 16; y++)
+    for (let x = 0; x < 16; x++) {
+      const v =
+        0.8 * Math.sin(TAU * (x / 16 + t / LAVA_FRAMES)) * Math.sin(TAU * ((y * 2) / 16 - t / LAVA_FRAMES)) +
+        0.6 * Math.sin(TAU * ((x * 2 + y) / 16 - t / LAVA_FRAMES)) +
+        (hash2(x + 5, y + 9) - 0.5) * 0.25;
+      px(ctx, ox, oy, x, y, v > 0.95 ? "#ffe680" : v > 0.5 ? "#ffb02e" : v > 0 ? "#ff8a24" : v > -0.55 ? "#f06a16" : v > -1 ? "#cf4709" : "#8c2b05");
+    }
+};
+const TORCH_FRAMES = 8;
+const torchFrame = (ctx: CanvasRenderingContext2D, ox: number, oy: number, t: number) => {
+  // rows 7-15: wooden post with a charred head; rows 2-6, columns 6-9: the flame, which flickers with the frame
+  for (let y = 9; y < 16; y++) {
+    px(ctx, ox, oy, 7, y, y % 2 ? "#7a5326" : "#6c4920");
+    px(ctx, ox, oy, 8, y, y % 2 ? "#946a34" : "#a1763b");
+  }
+  px(ctx, ox, oy, 7, 7, "#3a2412");
+  px(ctx, ox, oy, 8, 7, "#4a2f18");
+  px(ctx, ox, oy, 7, 8, "#5a3a1a");
+  px(ctx, ox, oy, 8, 8, "#6c4920");
+  const sway = t % 4 < 2 ? 0 : 1;
+  const tall = t % 3 === 0;
+  for (let x = 6; x <= 9; x++) px(ctx, ox, oy, x, 6, x === 6 || x === 9 ? "#ff7a1a" : "#ffb13c");
+  for (let x = 6; x <= 9; x++) px(ctx, ox, oy, x, 5, x === 6 + sway * 0 || x === 9 ? "#ff8a1f" : x === 7 || x === 8 ? "#fff3cc" : "#ffc24a");
+  px(ctx, ox, oy, 7, 4, "#ff9a2a");
+  px(ctx, ox, oy, 8, 4, "#ffd271");
+  px(ctx, ox, oy, 6 + sway * 3, 4, "#ff7a1a");
+  px(ctx, ox, oy, 7 + sway, 3, tall ? "#ffb13c" : "#ff8a1f");
+  if (tall) px(ctx, ox, oy, 7 + sway, 2, "#ffd271");
+};
+/** repaint the animated tiles in the live atlas; true when the picture changed */
+export function animateAtlas(tick: number): boolean {
+  if (!cachedAtlas) return false;
+  const ctx = cachedAtlas.canvas.getContext("2d");
+  if (!ctx) return false;
+  const at = (tile: number): [number, number] => [(tile % COLS) * TS, Math.floor(tile / COLS) * TS];
+  let [ox, oy] = at(T.WATER);
+  waterFrame(ctx, ox, oy, tick % WATER_FRAMES);
+  [ox, oy] = at(T.LAVA);
+  lavaFrame(ctx, ox, oy, Math.floor(tick / 2) % LAVA_FRAMES);
+  [ox, oy] = at(T.TORCH);
+  ctx.clearRect(ox, oy, TS, TS);
+  torchFrame(ctx, ox, oy, tick % TORCH_FRAMES);
+  return true;
+}
 
-const lavaPainter: Painter = (ctx, ox, oy, rnd) => {
-  fill(ctx, ox, oy, rnd, ["#e2560f", "#f06a16", "#cf4709", "#ff8a24"]);
-  for (let i = 0; i < 12; i++) {
-    const x = Math.floor(rnd() * 15);
-    const y = Math.floor(rnd() * 15);
-    px(ctx, ox, oy, x, y, "#ffd05a");
-    px(ctx, ox, oy, x + 1, y, "#ffae36");
-  }
-  speckle(ctx, ox, oy, rnd, 10, ["#8c2b05"]);
-};
+
 
 const glassPainter: Painter = (ctx, ox, oy, rnd) => {
   // clear pane: only the frame, a few glints and a very faint tint are drawn; the rest stays see-through
@@ -1016,23 +1065,6 @@ const sapling: Painter = (ctx, ox, oy) => {
   leaves.forEach(([x, y], i) => px(ctx, ox, oy, x, y, i % 2 ? "#4f8a33" : "#5fa33d"));
 };
 
-const torchTex: Painter = (ctx, ox, oy) => {
-  // rows 9-15: wooden post; rows 6-8: the glowing head (its top face samples rows 7-8 too, so it burns from above)
-  for (let y = 9; y < 16; y++) {
-    px(ctx, ox, oy, 7, y, y % 2 ? "#7a5326" : "#6c4920");
-    px(ctx, ox, oy, 8, y, y % 2 ? "#946a34" : "#a1763b");
-  }
-  px(ctx, ox, oy, 7, 8, "#ffd271");
-  px(ctx, ox, oy, 8, 8, "#fff3cc");
-  px(ctx, ox, oy, 7, 7, "#ff9a2a");
-  px(ctx, ox, oy, 8, 7, "#ffc24a");
-  px(ctx, ox, oy, 7, 6, "#ffb13c");
-  px(ctx, ox, oy, 8, 6, "#ffd271");
-  // flame tip: only the inventory icon shows these rows
-  px(ctx, ox, oy, 8, 5, "#ffe18a");
-  px(ctx, ox, oy, 7, 4, "#ff8a1f");
-  px(ctx, ox, oy, 8, 4, "#fff3cc");
-};
 
 /* ------------------------------------------------------------------ */
 const PAINTERS: Painter[] = [];
@@ -1087,6 +1119,24 @@ export const BED_BOXES: { b: [number, number, number, number, number, number]; t
   { b: [0, 0.2, 0, 1, 0.86, 0.08], top: T.PLANKS, side: T.PLANKS },
 ];
 
+/* a two-block bed. Canonical orientation: the other half lies in +X for the foot, in -X for the head
+   (the game turns the boxes by quarter turns around the block centre) */
+export const BED_FOOT_BOXES: typeof BED_BOXES = [
+  { b: [0.02, 0, 0.02, 0.16, 0.2, 0.16], top: T.PLANKS, side: T.PLANKS },
+  { b: [0.02, 0, 0.84, 0.16, 0.2, 0.98], top: T.PLANKS, side: T.PLANKS },
+  { b: [0, 0.2, 0, 1, 0.38, 1], top: T.PLANKS, side: T.PLANKS },
+  { b: [0.02, 0.38, 0.04, 1, 0.58, 0.96], top: T.BED_TOP, side: T.BED_SIDE },
+  { b: [0, 0.2, 0, 0.08, 0.5, 1], top: T.PLANKS, side: T.PLANKS },
+];
+export const BED_HEAD_BOXES: typeof BED_BOXES = [
+  { b: [0.84, 0, 0.02, 0.98, 0.2, 0.16], top: T.PLANKS, side: T.PLANKS },
+  { b: [0.84, 0, 0.84, 0.98, 0.2, 0.98], top: T.PLANKS, side: T.PLANKS },
+  { b: [0, 0.2, 0, 1, 0.38, 1], top: T.PLANKS, side: T.PLANKS },
+  { b: [0, 0.38, 0.04, 0.98, 0.58, 0.96], top: T.BED_TOP, side: T.BED_SIDE },
+  { b: [0.56, 0.58, 0.12, 0.92, 0.7, 0.88], top: T.WOOL_WHITE, side: T.WOOL_WHITE },
+  { b: [0.92, 0.2, 0, 1, 0.95, 1], top: T.PLANKS, side: T.PLANKS },
+];
+
 const CAMPFIRE_ICON_ROWS = [
   "................",
   ".......R........",
@@ -1122,7 +1172,7 @@ PAINTERS[T.CAMPFIRE_MODEL_BL] = campfireQuadPainter(0, 1);
 PAINTERS[T.CAMPFIRE_MODEL_BR] = campfireQuadPainter(1, 1);
 PAINTERS[T.SPRUCE_PLANKS_TILE] = planksPainter(["#7a5530", "#86603a", "#6e4a28", "#7f5833"], "#4a3019", "#9a6e42");
 PAINTERS[T.BEDROCK] = plainTex(["#3f4245", "#4a4d50", "#35383b", "#575b5e"], 26, ["#26292c", "#666a6d"]);
-PAINTERS[T.WATER] = waterPainter;
+PAINTERS[T.WATER] = (ctx, ox, oy) => waterFrame(ctx, ox, oy, 0);
 PAINTERS[T.COAL] = orePainter(["#2c2f33", "#43484d", "#6a7075"], true);
 PAINTERS[T.IRON] = orePainter(["#8a6a52", "#c99372", "#efc2a1"], true);
 PAINTERS[T.GOLD] = orePainter(["#9c6b17", "#e0ab2a", "#ffe587"], true);
@@ -1155,7 +1205,7 @@ PAINTERS[T.WOOL_YELLOW] = plainTex(["#f9c62c", "#ffd34a", "#e9b522"], 30, ["#fff
 PAINTERS[T.WOOL_WHITE] = plainTex(["#eceff0", "#e3e6e7", "#f6f9fa"], 26, ["#d2d6d7"]);
 PAINTERS[T.WOOL_GREEN] = plainTex(["#5e7c16", "#688a19", "#536e13"], 30, ["#7ba127", "#415610"]);
 PAINTERS[T.WOOL_BLACK] = plainTex(["#1d1c21", "#242328", "#161519"], 26, ["#2e2d34"]);
-PAINTERS[T.LAVA] = lavaPainter;
+PAINTERS[T.LAVA] = (ctx, ox, oy) => lavaFrame(ctx, ox, oy, 0);
 PAINTERS[T.CLAY] = plainTex(["#a4aab9", "#b0b6c4", "#989eae"], 18, ["#c0c6d2", "#8a90a0"]);
 PAINTERS[T.GRANITE] = plainTex(["#a07461", "#ab7e6a", "#976b58", "#b58b76"], 28, ["#8a5f4d", "#c29a86"]);
 PAINTERS[T.DIORITE] = plainTex(["#cfcfcf", "#d9d9d9", "#c2c2c2", "#e2e2e2"], 28, ["#b0b0b0", "#f0f0f0"]);
@@ -1209,7 +1259,7 @@ PAINTERS[T.MUSH_RED] = mushroom("#d04a42", "#a8362f", "#e2d9c6", "#f3e7d2");
 PAINTERS[T.MUSH_BROWN] = mushroom("#a1764f", "#80593a", "#d8ccb6");
 PAINTERS[T.DEAD_BUSH] = deadBush;
 PAINTERS[T.SAPLING] = sapling;
-PAINTERS[T.TORCH] = torchTex;
+PAINTERS[T.TORCH] = (ctx, ox, oy) => torchFrame(ctx, ox, oy, 0);
 PAINTERS[T.JUNGLE_SIDE] = logSidePainter(["#5a4329", "#4e3a24", "#634b2e"], "#3a2818", "#7a5a38");
 PAINTERS[T.JUNGLE_TOP] = logTopPainter(["#9a7548", "#8a6840", "#a88352"], "#6a4a2a", "#4a3018");
 PAINTERS[T.JUNGLE_LEAVES] = leavesPainter(["#2f7a28", "#3a8c30", "#246620"], "#1a4a16", "#4caa3a");
@@ -1311,10 +1361,15 @@ PAINTERS[T.COAL_BLOCK_TILE] = (ctx, ox, oy, rnd) => {
   for (let i = 0; i < 16; i++) { px(ctx, ox, oy, i, 0, "#1a1a1a"); px(ctx, ox, oy, 0, i, "#1a1a1a"); }
 };
 PAINTERS[T.BED_TOP] = (ctx, ox, oy, rnd) => {
-  fill(ctx, ox, oy, rnd, ["#e8e2d6", "#ddd6c8"]);
-  for (let i = 0; i < 16; i++) px(ctx, ox, oy, i, 6, "#b83b3b"); // red blanket
-  for (let i = 0; i < 16; i++) px(ctx, ox, oy, i, 7, "#8e2a2a");
-  for (let i = 1; i < 5; i++) px(ctx, ox, oy, i, 2, "#fff8e8"); // pillow
+  // red blanket with a darker stitched edge and soft folds
+  fill(ctx, ox, oy, rnd, ["#b83b3b", "#c04343", "#b03434"]);
+  for (let i = 0; i < 16; i++) {
+    px(ctx, ox, oy, i, 0, "#8e2a2a");
+    px(ctx, ox, oy, i, 15, "#8e2a2a");
+    px(ctx, ox, oy, 0, i, "#8e2a2a");
+    px(ctx, ox, oy, 15, i, "#8e2a2a");
+  }
+  for (let i = 2; i < 14; i += 2) px(ctx, ox, oy, i, 7, "#cf5252");
 };
 PAINTERS[T.BED_SIDE] = (ctx, ox, oy, rnd) => {
   fill(ctx, ox, oy, rnd, ["#6b4a2e", "#5a3e26"]);

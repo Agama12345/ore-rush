@@ -1131,6 +1131,7 @@ function buildVillage(v: Village, cx: number, cz: number, blocks: Uint8Array, he
       } else if (b.kind === "house") {
         shell(b, style.wall, style.frame, false);
         at(b, 1, 1, 1, B.BED);
+        at(b, 1, 1, 0, B.BED_HEAD);
         at(b, -1, 1, 1, B.CRAFTING);
         at(b, -1, 1, -1, B.TORCH);
         if (rnd(b.x, 3, b.z) < 0.6) at(b, 1, 1, -1, B.CHEST);
@@ -1138,7 +1139,9 @@ function buildVillage(v: Village, cx: number, cz: number, blocks: Uint8Array, he
         shell(b, style.wall, style.frame, false);
         for (let d = -1; d <= 1; d++) for (let u = -1; u <= 1; u++) at(b, u, 0, d, B.WOOL_RED);
         at(b, 2, 1, 2, B.BED);
+        at(b, 2, 1, 1, B.BED_HEAD);
         at(b, -2, 1, 2, B.BED);
+        at(b, -2, 1, 1, B.BED_HEAD);
         at(b, 0, 1, 2, B.CRAFTING);
         for (let y = 1; y <= 2; y++) {
           at(b, -2, y, 0, B.BOOKSHELF);

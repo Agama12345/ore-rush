@@ -6,6 +6,9 @@ import {
   BLOCKS,
   CAMPFIRE_ATLAS,
   BED_BOXES,
+  BED_FOOT_BOXES,
+  BED_HEAD_BOXES,
+  animateAtlas,
   LOG_BLOCKS,
   getAtlas,
   isCross,
@@ -67,6 +70,21 @@ import { NetClient, type NetAuth, type NetPlayer, type NetSpawn } from "./net";
 import { createRemoteRig, type RemoteRig } from "./remotePlayer";
 
 export type GameScreen = "menu" | "playing" | "paused" | "over";
+/** the four horizontal directions a bed can lie in: +X, +Z, -X, -Z (x, z offsets) */
+const BED_DIRS: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+/** turn a box [x0,y0,z0,x1,y1,z1] by quarter turns around the block centre */
+function turnBox(b: [number, number, number, number, number, number], turns: number): [number, number, number, number, number, number] {
+  let [x0, y0, z0, x1, y1, z1] = b;
+  for (let i = 0; i < turns; i++) {
+    const nx0 = 1 - z1;
+    const nx1 = 1 - z0;
+    const nz0 = x0;
+    const nz1 = x1;
+    [x0, z0, x1, z1] = [nx0, nz0, nx1, nz1];
+  }
+  return [x0, y0, z0, x1, y1, z1];
+}
+
 export type GameMode = "survival" | "sprint" | "creative" | "cold";
 
 export type TargetInfo = { id: number; name: string; score: number; progress: number; color: string };
@@ -519,6 +537,12 @@ export class VoxelGame {
   private handShownId = Number.NaN;
   private swing = 0;
   private swingActive = false;
+  private handEquip = 1;
+  private handTime = 0;
+  private handSwayX = 0;
+  private handSwayY = 0;
+  private lastLookYaw = 0;
+  private lastLookPitch = 0;
 
   /* entities */
   private mobs: Mob[] = [];
@@ -1348,10 +1372,16 @@ export class VoxelGame {
         this.openContainer("chest", `${tx},${ty},${tz}`);
         return;
       }
-      if (used === B.BED) {
+      if (used === B.BED || used === B.BED_HEAD) {
         this.triggerSwing();
         this.respawnPos = new THREE.Vector3(tx + 0.5, ty + 1, tz + 0.5);
-        this.popup(t("bedSet"), t("bedSetSub"), "info");
+        const hours = ((this.dayTime + 0.25) % 1) * 24;
+        if (this.mode !== "sprint" && (hours >= 19 || hours < 5)) {
+          this.dayTime = 0; // 6:00, morning
+          this.health = MAX_HEALTH;
+          this.popup(t("bedSleep"), t("bedSleepSub"), "info");
+        } else this.popup(t("bedSet"), this.mode === "sprint" ? t("bedSetSub") : t("bedDaySub"), "info");
+        this.emitStats(true);
         return;
       }
     }
@@ -1546,7 +1576,22 @@ export class VoxelGame {
       return;
     }
 
+    let bedHead: [number, number, number] | null = null;
+    if (def.id === B.BED) {
+      // a bed is two blocks long, laid in the direction the player is looking
+      this.camera.getWorldDirection(this.tempDir);
+      const k = Math.abs(this.tempDir.x) > Math.abs(this.tempDir.z) ? (this.tempDir.x > 0 ? 0 : 2) : this.tempDir.z > 0 ? 1 : 3;
+      const hx = x + BED_DIRS[k][0];
+      const hz = z + BED_DIRS[k][1];
+      if (!isReplaceable(this.getBlock(hx, y, hz)) || !isSolid(this.getBlock(x, y - 1, z)) || !isSolid(this.getBlock(hx, y - 1, hz))) {
+        this.popup(t("bedNoRoom"), t("bedNoRoomSub"), "info");
+        this.sfx.deny();
+        return;
+      }
+      bedHead = [hx, y, hz];
+    }
     this.setBlock(x, y, z, def.id);
+    if (bedHead) this.setBlock(bedHead[0], bedHead[1], bedHead[2], B.BED_HEAD);
     if (LOG_BLOCKS.has(def.id) && !replaceHit) {
       // a log set against a side wall lies along that wall's axis instead of standing up
       if (this.target.nx !== 0) this.setOrient(x, y, z, 1);
@@ -1874,7 +1919,7 @@ export class VoxelGame {
 
   private placePlayerAtSpawn() {
     // a bed that was broken no longer sets the respawn point
-    if (this.respawnPos && this.getChunk(Math.floor(this.respawnPos.x / CHUNK_SIZE), Math.floor(this.respawnPos.z / CHUNK_SIZE)) && this.getBlock(Math.floor(this.respawnPos.x), Math.floor(this.respawnPos.y) - 1, Math.floor(this.respawnPos.z)) !== B.BED) this.respawnPos = null;
+    if (this.respawnPos && this.getChunk(Math.floor(this.respawnPos.x / CHUNK_SIZE), Math.floor(this.respawnPos.z / CHUNK_SIZE)) && this.getBlock(Math.floor(this.respawnPos.x), Math.floor(this.respawnPos.y) - 1, Math.floor(this.respawnPos.z)) !== B.BED && this.getBlock(Math.floor(this.respawnPos.x), Math.floor(this.respawnPos.y) - 1, Math.floor(this.respawnPos.z)) !== B.BED_HEAD) this.respawnPos = null;
     const spawn = this.respawnPos ?? this.spawnPos;
     const bx = Math.floor(spawn.x);
     const bz = Math.floor(spawn.z);
@@ -2521,10 +2566,16 @@ export class VoxelGame {
           const light = def.emissive ? 1.18 : this.skyLight(chunk, lx, y, lz);
 
           /* ---- the bed: a low model made of boxes ---- */
-          if (id === B.BED) {
+          if (id === B.BED || id === B.BED_HEAD) {
             const shade = Math.min(1.25, light);
-            for (const box of BED_BOXES) {
-              this.emitBox(buffers.cutout, originX + lx, y, originZ + lz, box.b, box.top, box.side, shade);
+            const partner = id === B.BED ? B.BED_HEAD : B.BED;
+            let k = -1;
+            for (let d = 0; d < 4 && k < 0; d++) if (this.blockAtForMesh(chunk, lx + BED_DIRS[d][0], y, lz + BED_DIRS[d][1]) === partner) k = d;
+            // a bed half without its other half (old worlds) is drawn as the old single-block bed
+            const boxes = k < 0 ? BED_BOXES : id === B.BED ? BED_FOOT_BOXES : BED_HEAD_BOXES;
+            const turns = k < 0 ? 0 : id === B.BED ? k : (k + 2) % 4;
+            for (const box of boxes) {
+              this.emitBox(buffers.cutout, originX + lx, y, originZ + lz, turnBox(box.b, turns), box.top, box.side, shade);
             }
             continue;
           }
@@ -2578,7 +2629,8 @@ export class VoxelGame {
 
           /* ---- the torch: a real little post, not a flat sprite ---- */
           if (id === B.TORCH) {
-            this.emitBox(buffers.cutout, originX + lx, y, originZ + lz, [0.4375, 0, 0.4375, 0.5625, 0.625, 0.5625], def.top, def.top, 1.18);
+            this.emitBox(buffers.cutout, originX + lx, y, originZ + lz, [0.4375, 0, 0.4375, 0.5625, 0.5625, 0.5625], def.top, def.top, 1.1);
+            this.emitBox(buffers.cutout, originX + lx, y, originZ + lz, [0.375, 0.5625, 0.375, 0.625, 0.8125, 0.625], def.top, def.top, 1.45);
             continue;
           }
 
@@ -3137,10 +3189,10 @@ export class VoxelGame {
     const faces: { c: [number, number, number][]; u: (p: number[]) => number; v: (p: number[]) => number; tile: number; shade: number }[] = [
       { c: [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], u: (p) => p[0], v: (p) => p[2], tile: topTile, shade: 1 },
       { c: [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]], u: (p) => p[0], v: (p) => p[2], tile: sideTile, shade: 0.55 },
-      { c: [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], u: (p) => p[2], v: (p) => 1 - p[1], tile: sideTile, shade: 0.84 },
-      { c: [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], u: (p) => p[2], v: (p) => 1 - p[1], tile: sideTile, shade: 0.84 },
-      { c: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], u: (p) => p[0], v: (p) => 1 - p[1], tile: sideTile, shade: 0.76 },
-      { c: [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], u: (p) => p[0], v: (p) => 1 - p[1], tile: sideTile, shade: 0.76 },
+      { c: [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], u: (p) => p[2], v: (p) => p[1], tile: sideTile, shade: 0.84 },
+      { c: [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], u: (p) => p[2], v: (p) => p[1], tile: sideTile, shade: 0.84 },
+      { c: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], u: (p) => p[0], v: (p) => p[1], tile: sideTile, shade: 0.76 },
+      { c: [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], u: (p) => p[0], v: (p) => p[1], tile: sideTile, shade: 0.76 },
     ];
     for (const f of faces) {
       const [u0, v0, u1, v1] = tileUV(f.tile);
@@ -3304,6 +3356,7 @@ export class VoxelGame {
     const slot = this.hotbar[this.selected];
     const id = slot?.id ?? 0;
     if (id === this.handShownId) return;
+    if (!Number.isNaN(this.handShownId)) this.handEquip = 0; // the new item rises into view
     this.handShownId = id;
     if (this.handContent) {
       this.handPivot.remove(this.handContent);
@@ -3355,12 +3408,31 @@ export class VoxelGame {
         this.swingActive = this.mining;
       }
     }
-    const s = this.swingActive ? Math.sin(this.swing * Math.PI) : 0;
+    this.handTime += dt;
+    // the swing: a quick wind-up, a hard stroke, then back (eased, not a plain sine)
+    const p = this.swingActive ? this.swing : 0;
+    const s = this.swingActive ? Math.sin(Math.pow(p, 0.7) * Math.PI) : 0;
     const bobX = Math.cos(this.player.bob) * 0.016 * (this.player.onGround ? 1 : 0.3);
     const bobY = Math.sin(this.player.bob * 2) * 0.014 * (this.player.onGround ? 1 : 0.3);
-    this.handPivot.rotation.x = -s * 1.1;
+    const breathe = Math.sin(this.handTime * 1.7) * 0.004;
+    // switching items: the hand dips and the new item rises
+    this.handEquip = Math.min(1, this.handEquip + dt * 4.5);
+    const rise = 1 - Math.pow(1 - this.handEquip, 3);
+    // inertia: the hand lags a little behind when the head turns
+    let dYaw = this.player.yaw - this.lastLookYaw;
+    if (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    else if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    const dPitch = this.player.pitch - this.lastLookPitch;
+    this.lastLookYaw = this.player.yaw;
+    this.lastLookPitch = this.player.pitch;
+    const k = Math.min(1, dt * 10);
+    this.handSwayX += (clamp(dYaw * 1.4, -0.12, 0.12) - this.handSwayX) * k;
+    this.handSwayY += (clamp(dPitch * 1.4, -0.1, 0.1) - this.handSwayY) * k;
+    this.handPivot.rotation.x = -s * 1.1 - (1 - rise) * 0.7;
+    this.handPivot.rotation.y = s * 0.22;
     this.handPivot.rotation.z = s * 0.35;
-    this.handPivot.position.set(bobX - s * 0.06, bobY - s * 0.1, -s * 0.12);
+    this.handPivot.position.set(bobX - s * 0.06, bobY - s * 0.1 + breathe - (1 - rise) * 0.35, -s * 0.12);
+    this.handRig.rotation.set(0.08 + this.handSwayY, -0.3 + this.handSwayX, 0.1 - this.handSwayX * 0.6);
     this.handRig.position.y = -0.42 + bobY * 0.6 + (this.player.swimming ? -0.05 : 0);
   }
 
@@ -3964,7 +4036,14 @@ export class VoxelGame {
   /* ------------------------------------------------------------------ */
   /*  Sky                                                               */
   /* ------------------------------------------------------------------ */
+  private animAcc = 0;
+  private animTick = 0;
   private updateSky(dt: number) {
+    this.animAcc += dt;
+    if (this.animAcc >= 0.11) {
+      this.animAcc = 0;
+      if (animateAtlas(++this.animTick)) this.atlasTexture.needsUpdate = true;
+    }
     if (this.screen === "playing" || this.screen === "menu") this.dayTime = (this.dayTime + dt / DAY_LENGTH) % 1;
     const angle = this.dayTime * Math.PI * 2;
     const sunHeight = Math.sin(angle);
@@ -4622,6 +4701,16 @@ export class VoxelGame {
       }
     }
     if (id === B.CHEST) this.spillChest(x, y, z);
+    if (id === B.BED || id === B.BED_HEAD) {
+      // the other half goes with it
+      const partner = id === B.BED ? B.BED_HEAD : B.BED;
+      for (const [dx, dz] of BED_DIRS) {
+        if (this.getBlock(x + dx, y, z + dz) === partner) {
+          this.setBlock(x + dx, y, z + dz, 0);
+          break;
+        }
+      }
+    }
     this.setBlock(x, y, z, 0);
     this.minedCounts[id] = (this.minedCounts[id] ?? 0) + 1;
     this.blocksMined++;
@@ -4636,7 +4725,7 @@ export class VoxelGame {
     this.sfx.broke(materialOf(id) as Material, def.isOre);
     this.trauma = Math.min(1, this.trauma + (def.isOre ? 0.16 : 0.05));
     this.fovKick = Math.max(this.fovKick, def.isOre ? 1.6 : 0.4);
-    this.addToKit(id, x, y, z);
+    this.addToKit(id === B.BED_HEAD ? B.BED : id, x, y, z);
 
     if (this.mode === "sprint") {
       if (def.isOre) this.collectOre(id, false);
