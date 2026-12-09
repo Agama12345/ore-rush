@@ -1,3 +1,4 @@
+Wyrzucone łóżko i pochodnia wyglądają jak one same; optymalizacja: automatyczna rozdzielczość, lżejsze animacje
 Animacja ataku: ręka obraca się w ramieniu, bez unoszenia tyłu
 Lepsza animacja ataku ręki (zamach, uderzenie, powrót)
 Ręka bez rys na dłoni

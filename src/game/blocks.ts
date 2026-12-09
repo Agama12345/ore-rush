@@ -792,19 +792,38 @@ const torchFrame = (ctx: CanvasRenderingContext2D, ox: number, oy: number, t: nu
   px(ctx, ox, oy, 7 + sway, 3, tall ? "#ffb13c" : "#ff8a1f");
   if (tall) px(ctx, ox, oy, 7 + sway, 2, "#ffd271");
 };
-/** repaint the animated tiles in the live atlas; true when the picture changed */
+/* every frame is painted once up front; playing the animation is then just three small putImageData calls (no allocations) */
+let animFrames: { water: ImageData[]; lava: ImageData[]; torch: ImageData[] } | null = null;
+function buildAnimFrames() {
+  const scratch = document.createElement("canvas");
+  scratch.width = TS;
+  scratch.height = TS;
+  const g = scratch.getContext("2d", { willReadFrequently: true })!;
+  const grab = (count: number, paint: (ctx: CanvasRenderingContext2D, ox: number, oy: number, t: number) => void) => {
+    const list: ImageData[] = [];
+    for (let t = 0; t < count; t++) {
+      g.clearRect(0, 0, TS, TS);
+      paint(g, 0, 0, t);
+      list.push(g.getImageData(0, 0, TS, TS));
+    }
+    return list;
+  };
+  animFrames = { water: grab(WATER_FRAMES, waterFrame), lava: grab(LAVA_FRAMES, lavaFrame), torch: grab(TORCH_FRAMES, torchFrame) };
+}
+/** put the next frame of the animated tiles into the live atlas; true when the picture changed */
 export function animateAtlas(tick: number): boolean {
   if (!cachedAtlas) return false;
   const ctx = cachedAtlas.canvas.getContext("2d");
   if (!ctx) return false;
+  if (!animFrames) buildAnimFrames();
+  const f = animFrames!;
   const at = (tile: number): [number, number] => [(tile % COLS) * TS, Math.floor(tile / COLS) * TS];
   let [ox, oy] = at(T.WATER);
-  waterFrame(ctx, ox, oy, tick % WATER_FRAMES);
+  ctx.putImageData(f.water[tick % WATER_FRAMES], ox, oy);
   [ox, oy] = at(T.LAVA);
-  lavaFrame(ctx, ox, oy, Math.floor(tick / 2) % LAVA_FRAMES);
+  ctx.putImageData(f.lava[Math.floor(tick / 2) % LAVA_FRAMES], ox, oy);
   [ox, oy] = at(T.TORCH);
-  ctx.clearRect(ox, oy, TS, TS);
-  torchFrame(ctx, ox, oy, tick % TORCH_FRAMES);
+  ctx.putImageData(f.torch[tick % TORCH_FRAMES], ox, oy);
   return true;
 }
 

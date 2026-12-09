@@ -537,6 +537,8 @@ export class VoxelGame {
   private handShownId = Number.NaN;
   private swing = 0;
   private swingActive = false;
+  private armShoulder = new THREE.Vector3(0, 0, 0.7);
+  private armTurned = new THREE.Vector3();
   private handEquip = 1;
   private handTime = 0;
   private handSwayX = 0;
@@ -3265,9 +3267,9 @@ export class VoxelGame {
   }
 
   /** flowers, grass and torches are held as one flat picture, like an item, not as a cube */
-  private makePlantHeld(id: number) {
+  private makePlantHeld(id: number, size = 0.5) {
     const def = BLOCKS[id];
-    const geometry = new THREE.PlaneGeometry(0.5, 0.5);
+    const geometry = new THREE.PlaneGeometry(size, size);
     const uvAttr = geometry.getAttribute("uv") as THREE.BufferAttribute;
     const [u0, v0, u1, v1] = tileUV(def.top);
     uvAttr.setXY(0, u0, v1);
@@ -3475,8 +3477,8 @@ export class VoxelGame {
     this.handSwayY += (clamp(dPitch * 1.4, -0.1, 0.1) - this.handSwayY) * k;
     // the arm turns about its shoulder (far behind the screen), so its back end never rises into view
     this.handPivot.rotation.set(-s * 0.24 - (1 - rise) * 0.45, s * 0.1, s * 0.12);
-    const shoulder = new THREE.Vector3(0, 0, 0.7);
-    const turned = shoulder.clone().applyEuler(this.handPivot.rotation);
+    const shoulder = this.armShoulder;
+    const turned = this.armTurned.copy(shoulder).applyEuler(this.handPivot.rotation);
     this.handPivot.position.set(
       bobX - s * 0.05 + (shoulder.x - turned.x),
       bobY - s * 0.03 + breathe - (1 - rise) * 0.2 + (shoulder.y - turned.y),
@@ -4086,11 +4088,13 @@ export class VoxelGame {
   /* ------------------------------------------------------------------ */
   /*  Sky                                                               */
   /* ------------------------------------------------------------------ */
+  private dprScale = 1;
+  private adaptTimer = 0;
   private animAcc = 0;
   private animTick = 0;
   private updateSky(dt: number) {
     this.animAcc += dt;
-    if (this.animAcc >= 0.11) {
+    if (this.animAcc >= 0.14) {
       this.animAcc = 0;
       if (animateAtlas(++this.animTick)) this.atlasTexture.needsUpdate = true;
     }
@@ -4633,7 +4637,9 @@ export class VoxelGame {
     const mesh = slab
       ? new THREE.Mesh(slab, new THREE.MeshBasicMaterial({ vertexColors: true }))
       : BLOCKS[id]
-        ? this.makeBlockCube(id, BLOCKS[id].cross ? 0.4 : 0.3)
+        ? BLOCKS[id].cross || id === B.BED || id === B.CAMPFIRE
+          ? this.makePlantHeld(id, 0.42) // torches, flowers, beds and campfires lie around as their own picture, not as a cube
+          : this.makeBlockCube(id, 0.3)
         : new THREE.Mesh(this.dropGeo, new THREE.MeshLambertMaterial({ color: 0xdddddd }));
     if (slab) mesh.scale.setScalar(0.5);
     const baseY = fy + 0.3;
@@ -5198,7 +5204,7 @@ export class VoxelGame {
     const rawDpr = window.devicePixelRatio || 1;
     const budget = this.isTouch ? 2_200_000 : 4_000_000;
     const budgetDpr = Math.sqrt(budget / Math.max(1, this.width * this.height));
-    const dpr = Math.max(0.7, Math.min(rawDpr, this.isTouch ? 1.4 : this.lean ? 1.25 : 1.8, budgetDpr));
+    const dpr = Math.max(0.5, Math.min(rawDpr, this.isTouch ? 1.4 : this.lean ? 1.25 : 1.8, budgetDpr) * this.dprScale);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(this.width, this.height, true);
     const aspect = this.width / Math.max(1, this.height);
@@ -5224,6 +5230,18 @@ export class VoxelGame {
     const playing = this.screen === "playing";
 
     if (playing) {
+      // adaptive resolution: when the frame rate sags the picture gets a little less sharp instead of stuttering
+      this.adaptTimer += dt;
+      if (this.adaptTimer > 2.5) {
+        this.adaptTimer = 0;
+        if (this.fps < 38 && this.dprScale > 0.55) {
+          this.dprScale = Math.max(0.55, this.dprScale * 0.86);
+          this.resize();
+        } else if (this.fps > 56 && this.dprScale < 1) {
+          this.dprScale = Math.min(1, this.dprScale * 1.08);
+          this.resize();
+        }
+      }
       this.updatePlayer(dt);
       this.updateCamera(dt, true);
       this.updateTargetAndMining(dt);
@@ -5237,7 +5255,7 @@ export class VoxelGame {
       this.updateLavaAmbience(dt);
       this.updateFurnaces(dt);
       this.saveTimer += dt;
-      if (this.saveTimer > 20) {
+      if (this.saveTimer > 45) {
         this.saveTimer = 0;
         this.saveGame();
       }
