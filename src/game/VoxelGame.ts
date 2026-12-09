@@ -1156,7 +1156,27 @@ export class VoxelGame {
     if (enabled) this.sfx.ensure();
   }
 
-  setSkin(canvas: HTMLCanvasElement) {
+  setSkin(source: HTMLCanvasElement) {
+    // skins often paint the hand only on the front strip of the arm; carry it over to the sides and the back
+    const canvas = document.createElement("canvas");
+    canvas.width = source.width;
+    canvas.height = source.height;
+    const cx = canvas.getContext("2d");
+    if (cx) {
+      cx.drawImage(source, 0, 0);
+      try {
+        const px = (x: number, y: number) => Array.from(cx.getImageData(x, y, 1, 1).data);
+        const sleeve = px(45, 20);
+        for (let y = 31; y >= 20; y--) {
+          const c = px(45, y);
+          if (c[0] === sleeve[0] && c[1] === sleeve[1] && c[2] === sleeve[2]) break;
+          cx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`;
+          for (const x0 of [40, 48, 52]) cx.fillRect(x0, y, 4, 1);
+        }
+      } catch {
+        /* keep the skin as it is */
+      }
+    }
     if (!this.skinTexture) {
       this.skinTexture = new THREE.CanvasTexture(canvas);
       this.skinTexture.magFilter = THREE.NearestFilter;
