@@ -27,6 +27,9 @@ Na darmowym Renderze pliki znikają po każdym restarcie. Żeby konta i świat z
 ## OP (właściciel)
 OP-em jest **pierwsze konto założone na świeżym serwerze** (plus nazwy z zmiennej `OPS`, po przecinku). Tylko OP może przełączać tryb gry (survival/kreatywny) w menu pauzy i pisać na czacie `/reset nazwa nowehaslo` (zmienia hasło dowolnego konta, nikt inny tego nie widzi).
 
+## Zgubiony klucz
+Zalogowany gracz pisze na czacie `/newkey` i dostaje nowy klucz (stary przestaje działać). Gracz, który nie ma ani hasła, ani klucza, pisze do właściciela (zmienna `OWNER_CONTACT`, np. nick na Discordzie, pokazuje się w komunikacie błędu), a OP robi `/reset nazwa nowehaslo`.
+
 ## Klucz odzyskiwania (bez e-maila)
 Przy założeniu konta gracz dostaje klucz `XXXX-XXXX-XXXX` (pokazuje się raz – trzeba go zapisać). Gdy zapomni hasła: Multiplayer -> **Zapomniałem hasła** -> nazwa konta + klucz + nowe hasło. Po resecie dostaje nowy klucz. Starsze konta dostają klucz przy najbliższym logowaniu.
 Usuwanie kont: `delete <nazwa>` albo `deleteall`. Na Renderze (bez konsoli) ustaw zmienną `WIPE_ACCOUNTS=1`, poczekaj na start i usuń ją.

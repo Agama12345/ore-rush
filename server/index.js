@@ -359,7 +359,8 @@ async function resetWithKey(m, ip) {
   const ok = user && user.recovery && given.length === 12 && crypto.timingSafeEqual(Buffer.from(sha(given + user.recovery.salt)), Buffer.from(user.recovery.hash));
   if (!ok) {
     noteFailure(ip);
-    return { ok: false, text: "Nazwa konta lub klucz odzyskiwania się nie zgadza." };
+    const contact = process.env.OWNER_CONTACT ? ` Nie masz klucza? Napisz do właściciela serwera: ${process.env.OWNER_CONTACT}` : "";
+    return { ok: false, text: "Nazwa konta lub klucz odzyskiwania się nie zgadza." + contact };
   }
   const salt = crypto.randomBytes(16).toString("hex");
   user.salt = salt;
@@ -504,7 +505,15 @@ wss.on("connection", (ws, req) => {
         // commands are never shown to the others; /reset <name> <new password> is for OPs only
         const reply = (line) => send(ws, { t: "chat", name: "", text: line });
         const [cmd, who, ...rest] = text.split(/\s+/);
-        if (cmd.toLowerCase() !== "/reset") return reply("Nieznana komenda. Dostępne: /reset nazwa nowehaslo (tylko OP)");
+        if (cmd.toLowerCase() === "/newkey") {
+          // a logged-in player lost the recovery key: issue a fresh one (the old one stops working)
+          const user = accounts.users[me.account];
+          if (!user) return reply("Brak konta.");
+          const fresh = newRecoveryKey(user);
+          saveAll();
+          return reply(`Twój NOWY klucz odzyskiwania: ${fresh} – zapisz go, stary już nie działa.`);
+        }
+        if (cmd.toLowerCase() !== "/reset") return reply("Nieznana komenda. Dostępne: /newkey (nowy klucz odzyskiwania), /reset nazwa nowehaslo (tylko OP)");
         if (!me.op) return reply("Tylko OP może używać tej komendy.");
         const target = accounts.users[String(who || "").toLowerCase()];
         const pass = rest.join(" ");
