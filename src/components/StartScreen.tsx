@@ -1,8 +1,9 @@
+import { useState } from "react";
 import { BUILD } from "../buildInfo";
 import type { GameMode } from "../game/VoxelGame";
 import type { ScoreEntry } from "../types";
 import { t, type Lang } from "../game/i18n";
-import { HelpIcon, IconButton, KeyCap, LangSwitch, Leaderboard, PickaxeIcon, PixelButton, PlayIcon, SoundIcon, Sparkle, TrophyIcon, VoxelCube } from "./ui";
+import { HelpIcon, IconButton, KeyCap, LangSwitch, Leaderboard, PickaxeIcon, PixelButton, SoundIcon, TrophyIcon } from "./ui";
 
 type Props = {
   scores: ScoreEntry[];
@@ -40,12 +41,21 @@ export default function StartScreen({
   onMultiplayer,
 }: Props) {
   const best = scores[0]?.score ?? 0;
-  const modes: { mode: GameMode; cls: string; icon: React.ReactNode }[] = [
-    { mode: "survival", cls: "mode-card-survival", icon: <PlayIcon className="h-3.5 w-3.5" /> },
-    { mode: "cold", cls: "mode-card-cold", icon: <span>❄️</span> },
-    { mode: "sprint", cls: "mode-card-sprint", icon: <PlayIcon className="h-3.5 w-3.5" /> },
-    { mode: "creative", cls: "mode-card-creative", icon: <Sparkle className="h-3.5 w-3.5" /> },
+  const [focus, setFocus] = useState<GameMode | "continue" | "multi" | null>(null);
+  const modes: { mode: GameMode; color: string }[] = [
+    { mode: "survival", color: "#6cc24a" },
+    { mode: "cold", color: "#9fd6e6" },
+    { mode: "sprint", color: "#f4c445" },
+    { mode: "creative", color: "#f0e2bd" },
   ];
+  const sign =
+    focus === "continue"
+      ? { title: t("continueWorld"), text: lang === "pl" ? "Wracasz do świata zapisanego na tym komputerze, z ekwipunkiem i miejscem, w którym skończyłeś." : "Pick up the world saved on this computer, with your items and where you left off.", note: "" }
+      : focus === "multi"
+        ? { title: "Multiplayer", text: lang === "pl" ? "Wejdź na serwer znajomych. Każdy ma własne konto, a świat i postać zapisują się na serwerze." : "Join a friend's server. Everyone has an account, and the world and your character are saved on the server.", note: "" }
+        : focus
+          ? { title: t(`mode.${focus}.title`), text: t(`mode.${focus}.desc`), note: t(`mode.${focus}.badge`) }
+          : { title: t("tagline"), text: t("heroText"), note: "" };
   const controls = [
     { keys: ["W", "A", "S", "D"], label: "ctl.move" },
     { keys: ["MOUSE"], label: "ctl.look" },
@@ -63,13 +73,7 @@ export default function StartScreen({
 
       <div className="relative flex min-h-full flex-col">
         <header className="safe-header flex items-start justify-between gap-3 px-4 sm:px-7">
-          <div className="brand-chip pointer-events-auto flex items-center gap-2.5 rounded-[9px] border-[3px] border-ink bg-[#f9f2df]/92 py-1.5 pl-1.5 pr-3 shadow-[0_4px_0_rgba(22,40,28,0.35)] backdrop-blur-sm">
-            <VoxelCube className="h-9 w-9 drop-shadow-[0_2px_0_rgba(22,40,28,0.25)]" />
-            <div className="leading-none">
-              <p className="font-pixel text-lg tracking-[0.06em] text-ink">ORE RUSH</p>
-              <p className="mt-1 font-pixel text-[8px] uppercase tracking-[0.22em] text-ink/50">{t("tagline")} · build {BUILD}</p>
-            </div>
-          </div>
+          <p className="pointer-events-none font-pixel text-[12px] text-ink/55">build {BUILD}</p>
           <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
             <LangSwitch lang={lang} onLang={onLang} />
             <PixelButton size="sm" variant="cream" onClick={onSkin}>
@@ -86,77 +90,70 @@ export default function StartScreen({
 
         <main className="flex flex-1 items-center px-4 py-5 sm:px-7">
           <div className="mx-auto w-full max-w-7xl">
-            <div className="max-w-[820px]">
-              <div className="mb-3 inline-flex items-center gap-2 rounded-full border-2 border-paper/25 bg-ink/65 px-3 py-1.5 backdrop-blur-sm">
-                <span className="status-dot h-2 w-2 rounded-full bg-grass" />
-                <span className="font-pixel text-[9px] uppercase tracking-[0.18em] text-paper/90">{t("badge")}</span>
-              </div>
+            <h1 className="hero-title font-pixel font-bold uppercase">
+              <span className="block text-paper">ORE</span>
+              <span className="block text-gold">RUSH</span>
+            </h1>
 
-              <h1 className="hero-title font-pixel font-bold uppercase">
-                <span className="block text-paper">ORE</span>
-                <span className="block text-gold">RUSH</span>
-              </h1>
-
-              <p className="mt-3 max-w-[520px] text-[15px] font-medium leading-relaxed text-[#22382a] sm:text-base">{t("heroText")}</p>
-
-              <div className="mt-5 grid gap-3 sm:grid-cols-3 sm:gap-3.5">
-                {modes.map(({ mode, cls, icon }) => (
-                  <button key={mode} type="button" onClick={() => onPlay(mode)} className={`mode-card ${cls}`}>
-                    <span className="mode-badge">{t(`mode.${mode}.badge`)}</span>
-                    <span className="mode-title">{t(`mode.${mode}.title`)}</span>
-                    <span className="mode-desc">{t(`mode.${mode}.desc`)}</span>
-                    <span className="mode-cta">
-                      {icon} {t(`mode.${mode}.cta`)}
-                    </span>
+            <div className="mt-6 flex flex-col gap-7 md:flex-row md:items-start md:gap-12">
+              <div className="menu-list" onMouseLeave={() => setFocus(null)}>
+                {onContinue && (
+                  <button type="button" className="menu-row" onClick={onContinue} onMouseEnter={() => setFocus("continue")} onFocus={() => setFocus("continue")}>
+                    <span className="swatch bg-[#e8b04a]" />
+                    {t("continueWorld")}
+                  </button>
+                )}
+                {modes.map(({ mode, color }) => (
+                  <button key={mode} type="button" className="menu-row" onClick={() => onPlay(mode)} onMouseEnter={() => setFocus(mode)} onFocus={() => setFocus(mode)}>
+                    <span className="swatch" style={{ background: color }} />
+                    {t(`mode.${mode}.title`)}
                   </button>
                 ))}
+                {onMultiplayer && (
+                  <>
+                    <div className="menu-gap" />
+                    <button type="button" className="menu-row menu-row-dark" onClick={onMultiplayer} onMouseEnter={() => setFocus("multi")} onFocus={() => setFocus("multi")}>
+                      <span className="swatch bg-[#5aa7e0]" />
+                      Multiplayer
+                    </button>
+                  </>
+                )}
               </div>
 
-              {onMultiplayer && (
-                <div className="mt-3">
-                  <PixelButton onClick={onMultiplayer}>🌐 Multiplayer</PixelButton>
-                </div>
-              )}
-
-              {onContinue && (
-                <div className="mt-3">
-                  <PixelButton onClick={onContinue}>▶ {t("continueWorld")}</PixelButton>
-                </div>
-              )}
-
-              <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                <div className="info-pill">
-                  <TrophyIcon className="h-3.5 w-3.5 text-[#a06b13]" />
-                  <span className="text-ink/55">{t("best")}</span>
-                  <span className="text-ink">{best.toLocaleString(lang === "pl" ? "pl-PL" : "en-US")}</span>
-                </div>
-                <div className="info-pill">
-                  <PickaxeIcon className="h-3.5 w-3.5 text-ink/60" />
-                  <span className="text-ink/55">{isTouch ? t("touchReady") : t("keysHint")}</span>
-                </div>
-                <label className="info-pill gap-2">
-                  <span className="text-ink/55">{t("view")}</span>
-                  <input
-                    type="range"
-                    min={3}
-                    max={isTouch ? 7 : 11}
-                    value={renderDistance}
-                    onChange={(e) => onRenderDistance(Number(e.target.value))}
-                    aria-label={t("renderDistance")}
-                    className="h-1.5 w-20 cursor-pointer appearance-none rounded-full bg-ink/20 accent-[#4aa83b]"
-                  />
-                  <span className="text-ink">{renderDistance}</span>
-                </label>
+              <div className="notice">
+                <h2 className="font-pixel text-[26px] font-bold leading-none text-ink">{sign.title}</h2>
+                <p className="mt-3 text-[15px] font-medium leading-relaxed text-ink/85">{sign.text}</p>
+                {sign.note && <p className="mt-3 border-t-2 border-ink/25 pt-2.5 font-pixel text-[13px] text-ink/65">{sign.note}</p>}
               </div>
+            </div>
 
+            <div className="mt-6 flex flex-wrap items-center gap-2.5">
+              <div className="info-pill">
+                <TrophyIcon className="h-3.5 w-3.5 text-[#a06b13]" />
+                <span className="text-ink/55">{t("best")}</span>
+                <span className="text-ink">{best.toLocaleString(lang === "pl" ? "pl-PL" : "en-US")}</span>
+              </div>
+              <label className="info-pill gap-2">
+                <span className="text-ink/55">{t("view")}</span>
+                <input
+                  type="range"
+                  min={3}
+                  max={isTouch ? 7 : 11}
+                  value={renderDistance}
+                  onChange={(e) => onRenderDistance(Number(e.target.value))}
+                  aria-label={t("renderDistance")}
+                  className="h-1.5 w-20 cursor-pointer appearance-none rounded-full bg-ink/20 accent-[#4aa83b]"
+                />
+                <span className="text-ink">{renderDistance}</span>
+              </label>
               {!isTouch && (
-                <div className="mt-4 flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2">
                   <KeyCap wide>ent</KeyCap>
-                  <span className="font-pixel text-[9px] uppercase tracking-[0.15em] text-ink/55">{t("key.survival")}</span>
+                  <span className="text-[12px] font-medium text-ink/65">{t("key.survival")}</span>
                   <KeyCap wide>S</KeyCap>
-                  <span className="font-pixel text-[9px] uppercase tracking-[0.15em] text-ink/55">{t("key.sprint")}</span>
+                  <span className="text-[12px] font-medium text-ink/65">{t("key.sprint")}</span>
                   <KeyCap wide>C</KeyCap>
-                  <span className="font-pixel text-[9px] uppercase tracking-[0.15em] text-ink/55">{t("key.creative")}</span>
+                  <span className="text-[12px] font-medium text-ink/65">{t("key.creative")}</span>
                 </div>
               )}
             </div>

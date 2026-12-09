@@ -1,9 +1,10 @@
-@import url("https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Space+Grotesk:wght@400..700&display=swap");
+@import "@fontsource-variable/pixelify-sans";
+@import "@fontsource-variable/space-grotesk";
 @import "tailwindcss";
 
 @theme {
-  --font-pixel: "Pixelify Sans", "Courier New", ui-monospace, monospace;
-  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-pixel: "Pixelify Sans Variable", "Pixelify Sans", "Courier New", ui-monospace, monospace;
+  --font-sans: "Space Grotesk Variable", "Space Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --color-ink: #16281c;
   --color-ink-soft: #263c2d;
   --color-paper: #f8f2e0;
@@ -32,6 +33,7 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   overscroll-behavior: none;
+  font-variant-ligatures: none;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -124,7 +126,7 @@ input:focus-visible {
 }
 
 .hero-title {
-  font-size: clamp(4rem, 9.4vw, 7.4rem);
+  font-size: clamp(3.4rem, 7.2vw, 5.8rem);
   line-height: 0.8;
   letter-spacing: 0.005em;
   -webkit-text-stroke: 3px var(--color-ink);
@@ -1134,5 +1136,101 @@ input {
   }
   50% {
     transform: scale(1.008);
+  }
+}
+
+
+/* ---- main menu: a list of wooden signs and a notice board that explains the one under the cursor ---- */
+.menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(100%, 340px);
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px 11px 12px;
+  border: 3px solid var(--color-ink);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-pixel);
+  font-size: 19px;
+  font-weight: 600;
+  text-align: left;
+  box-shadow: 0 4px 0 var(--color-ink);
+  transition: transform 0.09s ease, background-color 0.09s ease, box-shadow 0.09s ease;
+}
+
+.menu-row:hover,
+.menu-row:focus-visible {
+  background: var(--color-gold);
+  transform: translateX(10px);
+  box-shadow: 0 4px 0 var(--color-ink), -10px 4px 0 rgba(22, 40, 28, 0.18);
+  outline: none;
+}
+
+.menu-row:active {
+  transform: translate(10px, 3px);
+  box-shadow: 0 1px 0 var(--color-ink);
+}
+
+.menu-row-dark {
+  background: var(--color-ink-soft);
+  color: var(--color-paper);
+}
+
+.menu-row-dark:hover,
+.menu-row-dark:focus-visible {
+  color: var(--color-ink);
+}
+
+.menu-row .swatch {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border: 3px solid var(--color-ink);
+  box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.45), inset -3px -3px 0 rgba(22, 40, 28, 0.25);
+}
+
+.menu-gap {
+  height: 6px;
+}
+
+.notice {
+  position: relative;
+  width: min(100%, 400px);
+  padding: 22px 24px 20px;
+  border: 3px solid var(--color-ink);
+  background: var(--color-paper-dim);
+  box-shadow: 0 6px 0 var(--color-ink);
+  transform: rotate(-0.7deg);
+}
+
+.notice::before,
+.notice::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  width: 7px;
+  height: 7px;
+  background: var(--color-ink);
+}
+
+.notice::before {
+  left: 8px;
+}
+
+.notice::after {
+  right: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-row,
+  .menu-row:hover,
+  .menu-row:active {
+    transition: none;
   }
 }
