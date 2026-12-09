@@ -537,8 +537,6 @@ export class VoxelGame {
   private handShownId = Number.NaN;
   private swing = 0;
   private swingActive = false;
-  private handFist = new THREE.Group();
-  private fistParts: THREE.Mesh[] = [];
   private handEquip = 1;
   private handTime = 0;
   private handSwayX = 0;
@@ -762,34 +760,15 @@ export class VoxelGame {
 
     /* view model */
     this.viewCamera = new THREE.PerspectiveCamera(62, 1, 0.01, 12);
-    this.handArm = this.makeBox(0.3, 0.3, 0.86, 0xf0b98a, 0xffd0a4);
-    this.handArm.position.set(0, -0.06, -0.3);
+    // a long arm: the shoulder end stays far outside the picture
+    this.handArm = this.makeBox(0.28, 0.28, 1.5, 0xf0b98a, 0xffd0a4);
+    this.handArm.position.set(0, -0.06, 0.02);
     this.skinTexture = new THREE.CanvasTexture(document.createElement("canvas"));
     this.skinTexture.magFilter = THREE.NearestFilter;
     this.skinTexture.minFilter = THREE.NearestFilter;
     this.skinTexture.colorSpace = THREE.SRGBColorSpace;
     void loadSkinAsync().then((img) => this.setSkin(skinToCanvas(img)));
     this.handPivot.add(this.handArm);
-    // a 3D fist at the end of the arm (palm, four curled fingers, thumb); shown while the hand is empty
-    {
-      const part = (w: number, h: number, d: number, x: number, y: number, z: number, shade = 1) => {
-        const m = this.makeBox(w, h, d, 0xffffff);
-        m.userData.shade = shade;
-        (m.material as THREE.MeshBasicMaterial).color.setRGB(0.94 * shade, 0.73 * shade, 0.54 * shade);
-        m.position.set(x, y, z);
-        this.handFist.add(m);
-        this.fistParts.push(m);
-      };
-      part(0.3, 0.27, 0.17, 0, 0, -0.085, 0.8);
-      for (let i = 0; i < 4; i++) {
-        const fx = -0.1125 + i * 0.075;
-        part(0.062, 0.075, 0.13, fx, 0.075, -0.235, 1.05);
-        part(0.062, 0.13, 0.07, fx, 0.01, -0.3, 0.72);
-      }
-      part(0.075, 0.075, 0.16, 0.185, 0.045, -0.12, 0.92);
-      this.handFist.position.set(0, -0.06, -0.73);
-      this.handPivot.add(this.handFist);
-    }
     this.handRig.add(this.handPivot);
     this.handRig.position.set(0.46, -0.42, -0.75);
     this.handRig.rotation.set(0.08, -0.3, 0.1);
@@ -1163,13 +1142,6 @@ export class VoxelGame {
     } else {
       this.skinTexture.image = canvas;
       this.skinTexture.needsUpdate = true;
-    }
-    // the fist takes its colour from the skin's hand pixels
-    try {
-      const d = canvas.getContext("2d")?.getImageData(49, 17, 1, 1).data;
-      if (d && d[3] > 0) for (const m of this.fistParts) (m.material as THREE.MeshBasicMaterial).color.setRGB((d[0] / 255) * m.userData.shade, (d[1] / 255) * m.userData.shade, (d[2] / 255) * m.userData.shade);
-    } catch {
-      /* keep the default colour */
     }
     const mat = this.handArm.material as THREE.MeshBasicMaterial;
     mat.map = this.skinTexture;
@@ -3400,7 +3372,6 @@ export class VoxelGame {
       });
       this.handContent = null;
     }
-    this.handFist.visible = !slot || slot.id === 0 || slot.count === 0;
     if (!slot) return;
 
     if (isItem(slot.id)) {
