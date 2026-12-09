@@ -3473,10 +3473,15 @@ export class VoxelGame {
     const k = Math.min(1, dt * 10);
     this.handSwayX += (clamp(dYaw * 1.4, -0.12, 0.12) - this.handSwayX) * k;
     this.handSwayY += (clamp(dPitch * 1.4, -0.1, 0.1) - this.handSwayY) * k;
-    this.handPivot.rotation.x = -s * 1.25 - (1 - rise) * 0.7;
-    this.handPivot.rotation.y = s * 0.3;
-    this.handPivot.rotation.z = s * 0.42;
-    this.handPivot.position.set(bobX - s * 0.08, bobY - s * 0.13 + breathe - (1 - rise) * 0.35, -s * 0.22);
+    // the arm turns about its shoulder (far behind the screen), so its back end never rises into view
+    this.handPivot.rotation.set(-s * 0.24 - (1 - rise) * 0.45, s * 0.1, s * 0.12);
+    const shoulder = new THREE.Vector3(0, 0, 0.7);
+    const turned = shoulder.clone().applyEuler(this.handPivot.rotation);
+    this.handPivot.position.set(
+      bobX - s * 0.05 + (shoulder.x - turned.x),
+      bobY - s * 0.03 + breathe - (1 - rise) * 0.2 + (shoulder.y - turned.y),
+      -s * 0.26 + (shoulder.z - turned.z)
+    );
     this.handRig.rotation.set(0.08 + this.handSwayY, -0.3 + this.handSwayX, 0.1 - this.handSwayX * 0.6);
     this.handRig.position.y = -0.42 + bobY * 0.6 + (this.player.swimming ? -0.05 : 0);
   }
