@@ -769,6 +769,29 @@ export class VoxelGame {
     this.skinTexture.colorSpace = THREE.SRGBColorSpace;
     void loadSkinAsync().then((img) => this.setSkin(skinToCanvas(img)));
     this.handPivot.add(this.handArm);
+    // pixel details on the back of the hand: finger gaps, knuckles and a thumb crease
+    {
+      const c = document.createElement("canvas");
+      c.width = 16;
+      c.height = 16;
+      const g = c.getContext("2d")!;
+      const line = (x: number, y: number, w: number, h: number, a: number) => {
+        g.fillStyle = `rgba(92, 46, 24, ${a})`;
+        g.fillRect(x, y, w, h);
+      };
+      for (const x of [4, 8, 11]) line(x, 0, 1, 6, 0.5); // gaps between the fingers
+      for (const x of [1, 5, 9, 12]) line(x, 6, 3, 1, 0.35); // knuckles
+      line(13, 8, 3, 1, 0.4); // thumb crease
+      line(0, 11, 16, 1, 0.22); // wrist
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const detail = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.28), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+      detail.rotation.x = -Math.PI / 2;
+      detail.position.set(0, 0.0825, -0.6);
+      this.handPivot.add(detail);
+    }
     this.handRig.add(this.handPivot);
     this.handRig.position.set(0.46, -0.42, -0.75);
     this.handRig.rotation.set(0.08, -0.3, 0.1);
@@ -1149,7 +1172,14 @@ export class VoxelGame {
     // neutral grey vertex colours: they only add a little shading on top of the skin
     const shades = [0.84, 0.76, 1.0, 0.55, 0.92, 0.68];
     const colors: number[] = [];
-    for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) colors.push(shades[f], shades[f], shades[f]);
+    // light falls off along the arm: bright at the hand, softly darker toward the shoulder
+    const armPos = this.handArm.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let f = 0; f < 6; f++)
+      for (let v = 0; v < 4; v++) {
+        const z = armPos.getZ(f * 4 + v);
+        const k = shades[f] * (0.62 + 0.46 * clamp((0.75 - z) / 1.5, 0, 1));
+        colors.push(k, k, k);
+      }
     this.handArm.geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     mat.color.set(0xffffff);
     const uv = this.handArm.geometry.getAttribute("uv") as THREE.BufferAttribute;
