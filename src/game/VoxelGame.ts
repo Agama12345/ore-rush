@@ -3435,7 +3435,7 @@ export class VoxelGame {
     if (!visible) return;
 
     if (this.swingActive) {
-      this.swing += dt * 4.6;
+      this.swing += dt * 4.2;
       if (this.swing >= 1) {
         this.swing = 0;
         this.swingActive = this.mining;
@@ -3444,7 +3444,19 @@ export class VoxelGame {
     this.handTime += dt;
     // the swing: a quick wind-up, a hard stroke, then back (eased, not a plain sine)
     const p = this.swingActive ? this.swing : 0;
-    const s = this.swingActive ? Math.sin(Math.pow(p, 0.7) * Math.PI) : 0;
+    // keyframes of one attack: a short wind-up (-0.4, arm raised), the strike (1), then the arm settles back (0)
+    const KEYS: [number, number][] = [[0, 0], [0.2, -0.4], [0.46, 1], [0.62, 0.78], [1, 0]];
+    let s = 0;
+    if (this.swingActive) {
+      for (let i = 1; i < KEYS.length; i++) {
+        if (p <= KEYS[i][0]) {
+          const t = (p - KEYS[i - 1][0]) / (KEYS[i][0] - KEYS[i - 1][0]);
+          const e = t * t * (3 - 2 * t);
+          s = KEYS[i - 1][1] + (KEYS[i][1] - KEYS[i - 1][1]) * e;
+          break;
+        }
+      }
+    }
     const bobX = Math.cos(this.player.bob) * 0.016 * (this.player.onGround ? 1 : 0.3);
     const bobY = Math.sin(this.player.bob * 2) * 0.014 * (this.player.onGround ? 1 : 0.3);
     const breathe = Math.sin(this.handTime * 1.7) * 0.004;
@@ -3461,10 +3473,10 @@ export class VoxelGame {
     const k = Math.min(1, dt * 10);
     this.handSwayX += (clamp(dYaw * 1.4, -0.12, 0.12) - this.handSwayX) * k;
     this.handSwayY += (clamp(dPitch * 1.4, -0.1, 0.1) - this.handSwayY) * k;
-    this.handPivot.rotation.x = -s * 1.1 - (1 - rise) * 0.7;
-    this.handPivot.rotation.y = s * 0.22;
-    this.handPivot.rotation.z = s * 0.35;
-    this.handPivot.position.set(bobX - s * 0.06, bobY - s * 0.1 + breathe - (1 - rise) * 0.35, -s * 0.12);
+    this.handPivot.rotation.x = -s * 1.25 - (1 - rise) * 0.7;
+    this.handPivot.rotation.y = s * 0.3;
+    this.handPivot.rotation.z = s * 0.42;
+    this.handPivot.position.set(bobX - s * 0.08, bobY - s * 0.13 + breathe - (1 - rise) * 0.35, -s * 0.22);
     this.handRig.rotation.set(0.08 + this.handSwayY, -0.3 + this.handSwayX, 0.1 - this.handSwayX * 0.6);
     this.handRig.position.y = -0.42 + bobY * 0.6 + (this.player.swimming ? -0.05 : 0);
   }

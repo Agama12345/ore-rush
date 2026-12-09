@@ -1,3 +1,4 @@
+Lepsza animacja ataku ręki (zamach, uderzenie, powrót)
 Ręka bez rys na dłoni
 Skóra dłoni także na bokach ręki
 Ładniejsza ręka: cieniowanie, palce i kostki dłoni
