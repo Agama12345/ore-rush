@@ -769,29 +769,6 @@ export class VoxelGame {
     this.skinTexture.colorSpace = THREE.SRGBColorSpace;
     void loadSkinAsync().then((img) => this.setSkin(skinToCanvas(img)));
     this.handPivot.add(this.handArm);
-    // pixel details on the back of the hand: finger gaps, knuckles and a thumb crease
-    {
-      const c = document.createElement("canvas");
-      c.width = 16;
-      c.height = 16;
-      const g = c.getContext("2d")!;
-      const line = (x: number, y: number, w: number, h: number, a: number) => {
-        g.fillStyle = `rgba(92, 46, 24, ${a})`;
-        g.fillRect(x, y, w, h);
-      };
-      for (const x of [4, 8, 11]) line(x, 0, 1, 6, 0.5); // gaps between the fingers
-      for (const x of [1, 5, 9, 12]) line(x, 6, 3, 1, 0.35); // knuckles
-      line(13, 8, 3, 1, 0.4); // thumb crease
-      line(0, 11, 16, 1, 0.22); // wrist
-      const tex = new THREE.CanvasTexture(c);
-      tex.magFilter = THREE.NearestFilter;
-      tex.minFilter = THREE.NearestFilter;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      const detail = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.28), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
-      detail.rotation.x = -Math.PI / 2;
-      detail.position.set(0, 0.0825, -0.6);
-      this.handPivot.add(detail);
-    }
     this.handRig.add(this.handPivot);
     this.handRig.position.set(0.46, -0.42, -0.75);
     this.handRig.rotation.set(0.08, -0.3, 0.1);
