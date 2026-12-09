@@ -239,6 +239,8 @@ const D: Record<string, Entry> = {
   wrongToolSub: { en: "you need a better pickaxe", pl: "potrzebujesz lepszego kilofa" },
   bedSet: { en: "Spawn point set", pl: "Punkt odrodzenia ustawiony" },
   bedSleep: { en: "Good morning!", pl: "Dzień dobry!" },
+  bedNap: { en: "Evening", pl: "Wieczór" },
+  bedNapSub: { en: "you took a nap until dusk", pl: "uciąłeś sobie drzemkę do zmroku" },
   bedSleepSub: { en: "you slept through the night", pl: "przespałeś noc" },
   bedDaySub: { en: "you can only sleep at night", pl: "spać można tylko w nocy" },
   bedNoRoom: { en: "No room for a bed", pl: "Brak miejsca na łóżko" },

@@ -204,6 +204,7 @@ export const T = {
   BED_SIDE: 103,
   COAL_BLOCK_TILE: 104,
   CAMPFIRE_ICON: 106,
+  BED_ICON: 107,
   SPRUCE_PLANKS_TILE: 105,
   CAMPFIRE_MODEL_TL: 130,
   CAMPFIRE_MODEL_TR: 131,
@@ -380,8 +381,8 @@ export const BLOCKS: Record<number, BlockDef> = {
   [B.NETHERRACK]: def({ id: B.NETHERRACK, name: "Netherrack", color: 0x723636, hardness: 0.25, score: 4, tool: "pickaxe" }, { top: T.NETHERRACK }),
   [B.COAL_BLOCK]: def({ id: B.COAL_BLOCK, name: "Coal Block", color: 0x2a2a2a, hardness: 5, score: 8, tool: "pickaxe" }, { top: T.COAL_BLOCK_TILE }),
   [B.SPRUCE_PLANKS]: def({ id: B.SPRUCE_PLANKS, name: "Spruce Planks", color: 0x6e4a2a, hardness: 0.42, score: 5, tool: "axe" }, { top: T.SPRUCE_PLANKS_TILE }),
-  [B.BED_HEAD]: def({ id: B.BED_HEAD, name: "Bed", color: 0xb83b3b, hardness: 0.3, score: 6, tool: "axe", solid: false, transparent: true }, { top: T.BED_TOP, side: T.BED_SIDE }),
-  [B.BED]: def({ id: B.BED, name: "Bed", color: 0xb83b3b, hardness: 0.3, score: 6, tool: "axe", solid: false, transparent: true }, { top: T.BED_TOP, side: T.BED_SIDE }),
+  [B.BED_HEAD]: def({ id: B.BED_HEAD, name: "Bed", color: 0xb83b3b, hardness: 0.3, score: 6, tool: "axe", solid: false, transparent: true }, { top: T.BED_ICON, side: T.BED_ICON }),
+  [B.BED]: def({ id: B.BED, name: "Bed", color: 0xb83b3b, hardness: 0.3, score: 6, tool: "axe", solid: false, transparent: true }, { top: T.BED_ICON, side: T.BED_ICON }),
 };export const ORE_IDS = [B.COAL, B.IRON, B.GOLD, B.REDSTONE, B.LAPIS, B.DIAMOND, B.EMERALD];
 
 /** blocks that can lie on their side (axis X or Z) when placed against a wall */
@@ -1371,6 +1372,30 @@ PAINTERS[T.BED_TOP] = (ctx, ox, oy, rnd) => {
   }
   for (let i = 2; i < 14; i += 2) px(ctx, ox, oy, i, 7, "#cf5252");
 };
+PAINTERS[T.BED_ICON] = (ctx, ox, oy) => {
+  const rows = [
+    "................",
+    "................",
+    "................",
+    "kkkk............",
+    "kPPk............",
+    "kPpkkkkkkkkkk...",
+    "kPpkwwwwkrrrrrk.",
+    "kPpkwWwWkrlrrRk.",
+    "kPpkwwwwkrrrrRk.",
+    "kPpkkkkkkkkkkkk.",
+    "kppkPPPPPPPPPPk.",
+    "kppkppppppppppk.",
+    "kppkkkkkkkkkkkk.",
+    "kppk.......kppk.",
+    "kkkk.......kkkk.",
+    "................",
+  ];
+  const colors: Record<string, string> = { k: "#2a1a0e", p: "#8f6236", P: "#b4803f", w: "#f4f1e8", W: "#d6d2c6", r: "#b83b3b", R: "#8e2a2a", l: "#dd6262" };
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) if (colors[row[x]]) px(ctx, ox, oy, x, y, colors[row[x]]);
+  });
+};
 PAINTERS[T.BED_SIDE] = (ctx, ox, oy, rnd) => {
   fill(ctx, ox, oy, rnd, ["#6b4a2e", "#5a3e26"]);
   for (let i = 0; i < 16; i++) { px(ctx, ox, oy, i, 0, "#3f2a18"); px(ctx, ox, oy, i, 15, "#3f2a18"); }
@@ -1402,7 +1427,7 @@ PAINTERS[T.CAMPFIRE_SIDE] = (ctx, ox, oy, rnd) => {
 const TRANSPARENT_TILES = new Set<number>([
   T.TALL_GRASS, T.POPPY, T.DANDELION, T.CORNFLOWER, T.MUSH_RED, T.MUSH_BROWN, T.DEAD_BUSH, T.SAPLING, T.TORCH,
   T.LEAVES, T.BIRCH_LEAVES, T.SPRUCE_LEAVES, T.JUNGLE_LEAVES, T.ACACIA_LEAVES, T.SUGAR_CANE, T.LILY, T.COBWEB, T.GLASS, T.PACKED_ICE_TILE, T.BLUE_ICE_TILE,
-  T.CAMPFIRE_MODEL_TL, T.CAMPFIRE_MODEL_TR, T.CAMPFIRE_MODEL_BL, T.CAMPFIRE_MODEL_BR, T.CAMPFIRE_ICON,
+  T.CAMPFIRE_MODEL_TL, T.CAMPFIRE_MODEL_TR, T.CAMPFIRE_MODEL_BL, T.CAMPFIRE_MODEL_BR, T.CAMPFIRE_ICON, T.BED_ICON,
 ]);
 
 type Atlas = { canvas: HTMLCanvasElement; url: string };

@@ -537,6 +537,8 @@ export class VoxelGame {
   private handShownId = Number.NaN;
   private swing = 0;
   private swingActive = false;
+  private handFist = new THREE.Group();
+  private fistParts: THREE.Mesh[] = [];
   private handEquip = 1;
   private handTime = 0;
   private handSwayX = 0;
@@ -768,6 +770,26 @@ export class VoxelGame {
     this.skinTexture.colorSpace = THREE.SRGBColorSpace;
     void loadSkinAsync().then((img) => this.setSkin(skinToCanvas(img)));
     this.handPivot.add(this.handArm);
+    // a 3D fist at the end of the arm (palm, four curled fingers, thumb); shown while the hand is empty
+    {
+      const part = (w: number, h: number, d: number, x: number, y: number, z: number, shade = 1) => {
+        const m = this.makeBox(w, h, d, 0xffffff);
+        m.userData.shade = shade;
+        (m.material as THREE.MeshBasicMaterial).color.setRGB(0.94 * shade, 0.73 * shade, 0.54 * shade);
+        m.position.set(x, y, z);
+        this.handFist.add(m);
+        this.fistParts.push(m);
+      };
+      part(0.3, 0.27, 0.17, 0, 0, -0.085, 0.8);
+      for (let i = 0; i < 4; i++) {
+        const fx = -0.1125 + i * 0.075;
+        part(0.062, 0.075, 0.13, fx, 0.075, -0.235, 1.05);
+        part(0.062, 0.13, 0.07, fx, 0.01, -0.3, 0.72);
+      }
+      part(0.075, 0.075, 0.16, 0.185, 0.045, -0.12, 0.92);
+      this.handFist.position.set(0, -0.06, -0.73);
+      this.handPivot.add(this.handFist);
+    }
     this.handRig.add(this.handPivot);
     this.handRig.position.set(0.46, -0.42, -0.75);
     this.handRig.rotation.set(0.08, -0.3, 0.1);
@@ -1142,6 +1164,13 @@ export class VoxelGame {
       this.skinTexture.image = canvas;
       this.skinTexture.needsUpdate = true;
     }
+    // the fist takes its colour from the skin's hand pixels
+    try {
+      const d = canvas.getContext("2d")?.getImageData(49, 17, 1, 1).data;
+      if (d && d[3] > 0) for (const m of this.fistParts) (m.material as THREE.MeshBasicMaterial).color.setRGB((d[0] / 255) * m.userData.shade, (d[1] / 255) * m.userData.shade, (d[2] / 255) * m.userData.shade);
+    } catch {
+      /* keep the default colour */
+    }
     const mat = this.handArm.material as THREE.MeshBasicMaterial;
     mat.map = this.skinTexture;
     mat.needsUpdate = true;
@@ -1354,7 +1383,7 @@ export class VoxelGame {
 
     const slot = this.hotbar[this.selected];
     const emptyHand = !slot || slot.id === 0 || slot.count === 0;
-    if (this.target && !this.keys.has("ShiftLeft") && emptyHand) {
+    if (this.target && !this.keys.has("ShiftLeft")) {
       const { x: tx, y: ty, z: tz } = this.target;
       const used = this.getBlock(tx, ty, tz);
       if (used === B.CRAFTING) {
@@ -1376,11 +1405,16 @@ export class VoxelGame {
         this.triggerSwing();
         this.respawnPos = new THREE.Vector3(tx + 0.5, ty + 1, tz + 0.5);
         const hours = ((this.dayTime + 0.25) % 1) * 24;
-        if (this.mode !== "sprint" && (hours >= 19 || hours < 5)) {
+        if (this.mode === "sprint") this.popup(t("bedSet"), t("bedSetSub"), "info");
+        else if (hours >= 19 || hours < 5) {
           this.dayTime = 0; // 6:00, morning
           this.health = MAX_HEALTH;
           this.popup(t("bedSleep"), t("bedSleepSub"), "info");
-        } else this.popup(t("bedSet"), this.mode === "sprint" ? t("bedSetSub") : t("bedDaySub"), "info");
+        } else {
+          this.dayTime = 0.69; // a nap: skip to the evening (19:00)
+          this.health = MAX_HEALTH;
+          this.popup(t("bedNap"), t("bedNapSub"), "info");
+        }
         this.emitStats(true);
         return;
       }
@@ -3366,6 +3400,7 @@ export class VoxelGame {
       });
       this.handContent = null;
     }
+    this.handFist.visible = !slot || slot.id === 0 || slot.count === 0;
     if (!slot) return;
 
     if (isItem(slot.id)) {
@@ -3376,7 +3411,7 @@ export class VoxelGame {
       this.handPivot.add(tool);
       this.handArm.visible = true;
     } else if (BLOCKS[slot.id]) {
-      const plant = BLOCKS[slot.id].cross;
+      const plant = BLOCKS[slot.id].cross || slot.id === B.BED;
       const cube = BLOCKS[slot.id].model && slot.id === B.CAMPFIRE ? this.makeCampfireHeld() : plant ? this.makePlantHeld(slot.id) : this.makeBlockCube(slot.id, 0.42);
       if (plant) {
         cube.position.set(0.05, 0.3, -0.5);

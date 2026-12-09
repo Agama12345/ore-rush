@@ -1,3 +1,4 @@
+Spanie w łóżku z dowolnym przedmiotem w ręku, model 3D dłoni, nowa ikona łóżka
 Pochodnie z płomieniem, łóżka 2-kratkowe ze spaniem, animowana woda i lawa, lepsza ręka gracza
 OP na serwerze: tryb gry i komenda /reset nazwa haslo
 Klucz odzyskiwania konta (reset hasła bez e-maila)
