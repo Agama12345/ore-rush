@@ -2878,7 +2878,7 @@ export class VoxelGame {
       }
     }
 
-    while (this.meshQueue.length && performance.now() - start < budgetMs + 4) {
+    while (this.meshQueue.length && performance.now() - start < budgetMs + 1.5) {
       const key = this.meshQueue.shift()!;
       const chunk = this.chunks.get(key);
       if (chunk && chunk.dirty) this.buildChunkMesh(chunk);
@@ -5310,7 +5310,8 @@ export class VoxelGame {
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
     this.fovKick = Math.max(0, this.fovKick - dt * 9);
 
-    this.updateStreaming(this.screen === "playing" ? (this.isTouch ? 5 : 7) : 9);
+    // while playing, world building gets a small slice of each frame (smaller still when the frame rate sags) so the mouse never waits for it
+    this.updateStreaming(this.screen === "playing" ? (this.fps < 52 ? 2.5 : this.isTouch ? 4 : 5) : 9);
     this.updateFar(dt);
     this.updateNet(dt);
     if ((this.occFrame++ & 1) === 0) this.updateOcclusion();

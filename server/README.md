@@ -24,6 +24,9 @@ Na darmowym Renderze pliki znikają po każdym restarcie. Żeby konta i świat z
 3. W Renderze: serwis → **Environment** → dodaj `GIST_ID` (to ID) i `GITHUB_TOKEN` (token). Nigdzie indziej tokena nie wklejaj.
 4. Zapisz. Serwer od tej pory zapisuje konta i świat do gista (co ok. 20 s i przy zamknięciu) i wczytuje je po starcie.
 
+## Konta nie wygasają
+Serwer nigdy sam nie usuwa kont, także po wielu miesiącach bez logowania. Z kopią w gist wczytuje je po każdym restarcie, a kopię nadpisuje dopiero po udanym odczycie (przy błędzie GitHuba logowanie jest chwilowo zamknięte, a nie puste). Starsze wersje zapisu są w gistcie w zakładce Revisions.
+
 ## OP (właściciel)
 OP-em jest **pierwsze konto założone na świeżym serwerze** (plus nazwy z zmiennej `OPS`, po przecinku). Tylko OP może przełączać tryb gry (survival/kreatywny) w menu pauzy i pisać na czacie `/reset nazwa nowehaslo` (zmienia hasło dowolnego konta, nikt inny tego nie widzi).
 

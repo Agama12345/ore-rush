@@ -51,11 +51,14 @@ const zlib = require("node:zlib");
 const cloudOn = !!(GIST_ID && GIST_TOKEN);
 let lastPush = 0;
 let cloudDirty = false;
+/* the cloud copy is only ever overwritten after it was read successfully, otherwise a failed read (GitHub hiccup, cold start)
+   would let the empty state replace every account */
+let cloudReady = !cloudOn;
 const gistFetch = (url, options = {}) =>
   fetch(url, { ...options, headers: { Authorization: `Bearer ${GIST_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "ore-rush-server", ...(options.headers || {}) } });
 
 async function loadCloud() {
-  if (!cloudOn) return;
+  if (!cloudOn) return true;
   try {
     const res = await gistFetch(`${GIST_API}/gists/${GIST_ID}`);
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -79,13 +82,27 @@ async function loadCloud() {
       }
     }
     console.log(`cloud backup loaded: ${Object.keys(accounts.users).length} accounts, ${editCount} changes`);
+    cloudReady = true;
+    return true;
   } catch (error) {
     console.log("could not load the cloud backup:", error.message);
+    return false;
   }
+}
+/* try again until the backup is read (a few quick tries, then every 30 s in the background) */
+async function loadCloudWithRetry() {
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    if (await loadCloud()) return;
+    await new Promise((r) => setTimeout(r, attempt * 3000));
+  }
+  console.log("the cloud backup is still unreachable: logins stay closed and nothing is overwritten until it loads");
+  const timer = setInterval(async () => {
+    if (await loadCloud()) clearInterval(timer);
+  }, 30_000);
 }
 
 async function pushCloud(force) {
-  if (!cloudOn || !cloudDirty) return;
+  if (!cloudOn || !cloudReady || !cloudDirty) return;
   if (!force && Date.now() - lastPush < 20_000) return;
   lastPush = Date.now();
   cloudDirty = false;
@@ -204,6 +221,7 @@ function tooManyFailures(ip) {
 const noteFailure = (ip) => failures.set(ip, [...(failures.get(ip) || []), Date.now()]);
 
 async function authenticate(m, ip) {
+  if (!cloudReady) return { error: "Serwer wczytuje zapisane konta. Spróbuj za kilkanaście sekund." };
   const name = String(m.name || "").trim();
   const password = String(m.password || "");
   if (!NAME_RE.test(name)) return { error: "Nazwa: 3–16 znaków (litery, cyfry, _ lub -)." };
@@ -374,7 +392,7 @@ async function resetWithKey(m, ip) {
 /* ---------- connections ---------- */
 let wss;
 async function start() {
-  await loadCloud();
+  await loadCloudWithRetry();
   if (process.env.WIPE_ACCOUNTS === "1") {
     accounts = { users: {} };
     accountsDirty = true;
