@@ -1,3 +1,4 @@
+Ustawienia: grafika (zasięg, FOV, ostrość, cząsteczki, FPS), dźwięk, zmiana klawiszy i czułość myszy
 Serwer: bezpieczne wczytywanie kont po restarcie; płynniejsza mysz (mniej budowania świata na klatkę)
 Nowe menu główne i launcher, czcionki wbudowane w grę
 Wyrzucone łóżko i pochodnia wyglądają jak one same; optymalizacja: automatyczna rozdzielczość, lżejsze animacje

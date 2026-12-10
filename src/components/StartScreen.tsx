@@ -20,6 +20,7 @@ type Props = {
   lang: Lang;
   onLang: (lang: Lang) => void;
   onSkin: () => void;
+  onSettings: () => void;
   onMultiplayer?: () => void;
 };
 
@@ -38,6 +39,7 @@ export default function StartScreen({
   lang,
   onLang,
   onSkin,
+  onSettings,
   onMultiplayer,
 }: Props) {
   const best = scores[0]?.score ?? 0;
@@ -78,6 +80,9 @@ export default function StartScreen({
             <LangSwitch lang={lang} onLang={onLang} />
             <PixelButton size="sm" variant="cream" onClick={onSkin}>
               {t("skin.open")}
+            </PixelButton>
+            <PixelButton size="sm" variant="cream" onClick={onSettings}>
+              {lang === "pl" ? "Ustawienia" : "Settings"}
             </PixelButton>
             <IconButton label={muted ? t("unmute") : t("mute")} onClick={onToggleSound}>
               <SoundIcon muted={muted} className="h-5 w-5" />

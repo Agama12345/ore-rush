@@ -90,6 +90,7 @@ export function PauseMenu({
   lang,
   onLang,
   onSkin,
+  onSettings,
 }: {
   stats: PublicStats;
   muted: boolean;
@@ -108,6 +109,7 @@ export function PauseMenu({
   lang: Lang;
   onLang: (lang: Lang) => void;
   onSkin: () => void;
+  onSettings: () => void;
 }) {
   const gfx = useDesktopGraphics();
   useEffect(() => {
@@ -273,6 +275,9 @@ export function PauseMenu({
             </PixelButton>
             <PixelButton size="sm" variant="cream" onClick={onSkin}>
               {t("skin.open")}
+            </PixelButton>
+            <PixelButton size="sm" variant="cream" onClick={onSettings}>
+              {lang === "pl" ? "Ustawienia" : "Settings"}
             </PixelButton>
           </div>
           <button

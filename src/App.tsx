@@ -19,6 +19,8 @@ import { CREATIVE_HOTBAR, type Recipe } from "./game/items";
 import { getLang, setLang, t, type Lang } from "./game/i18n";
 import { sound } from "./game/audio";
 import type { FlashData, PopupData, ScoreEntry } from "./types";
+import SettingsDialog from "./components/Settings";
+import { keyIs } from "./game/settings";
 
 const KEY_SCORES = "orerush.scores.v2";
 const KEY_NAME = "orerush.name.v1";
@@ -143,6 +145,7 @@ export default function App() {
   const [isRecord, setIsRecord] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showSkin, setShowSkin] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showMulti, setShowMulti] = useState(false);
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
@@ -391,7 +394,7 @@ export default function App() {
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       const g = gameRef.current;
-      if (g?.online && !chatOpenRef.current && !container && (event.code === "KeyT" || event.code === "Enter")) {
+      if (g?.online && !chatOpenRef.current && !container && (keyIs(event.code, "chat") || event.code === "Enter")) {
         event.preventDefault();
         chatOpenRef.current = true;
         setChatOpen(true);
@@ -401,7 +404,7 @@ export default function App() {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
 
       if (container) {
-        if (event.code === "Escape" || event.code === "KeyE") {
+        if (event.code === "Escape" || keyIs(event.code, "inventory")) {
           event.preventDefault();
           closeInventory();
         }
@@ -431,7 +434,7 @@ export default function App() {
         if (event.code === "Escape" || event.code === "KeyP") {
           event.preventDefault();
           gameRef.current?.pause();
-        } else if (event.code === "KeyE") {
+        } else if (keyIs(event.code, "inventory")) {
           event.preventDefault();
           openInventory();
         } else if (event.code === "KeyM") toggleSound();
@@ -511,6 +514,7 @@ export default function App() {
           lang={lang}
           onLang={changeLang}
           onSkin={() => setShowSkin(true)}
+          onSettings={() => setShowSettings(true)}
           onMultiplayer={() => setShowMulti(true)}
         />
       )}
@@ -531,6 +535,18 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {showSettings && (
+        <SettingsDialog
+          lang={lang}
+          touch={touch}
+          renderDistance={renderDistance}
+          onRenderDistance={setRenderDistance}
+          farView={farView}
+          onFarView={setFarView}
+          onClose={() => setShowSettings(false)}
+        />
       )}
 
       {showMulti && screen === "menu" && <MultiplayerDialog defaultName={name} onConnect={connectServer} onClose={() => setShowMulti(false)} />}
@@ -558,6 +574,7 @@ export default function App() {
           lang={lang}
           onLang={changeLang}
           onSkin={() => setShowSkin(true)}
+          onSettings={() => setShowSettings(true)}
         />
       )}
 

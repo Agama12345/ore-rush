@@ -1,4 +1,5 @@
 import { isToolIcon, itemSlabGeometry } from "./itemIcons";
+import { onSettingsChange, remapKey, settings } from "./settings";
 import * as THREE from "three";
 import {
   atlasUV,
@@ -791,6 +792,7 @@ export class VoxelGame {
     el.addEventListener("contextmenu", this.onContextMenu);
     el.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("keydown", this.onKeyDown);
+    this.stopSettings = onSettingsChange(this.applySettings);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onBlur);
     window.addEventListener("pointerup", this.onWindowPointerUp);
@@ -1649,7 +1651,15 @@ export class VoxelGame {
     this.emitStats(true);
   }
 
+  private stopSettings: (() => void) | null = null;
+  /** settings that need an explicit push: sharpness and volumes */
+  private applySettings = () => {
+    this.resize();
+    this.sfx.applyVolume();
+  };
+
   dispose() {
+    this.stopSettings?.();
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.releaseLock();
@@ -3459,8 +3469,8 @@ export class VoxelGame {
         }
       }
     }
-    const bobX = Math.cos(this.player.bob) * 0.016 * (this.player.onGround ? 1 : 0.3);
-    const bobY = Math.sin(this.player.bob * 2) * 0.014 * (this.player.onGround ? 1 : 0.3);
+    const bobX = Math.cos(this.player.bob) * 0.016 * (this.player.onGround ? 1 : 0.3) * settings.bob;
+    const bobY = Math.sin(this.player.bob * 2) * 0.014 * (this.player.onGround ? 1 : 0.3) * settings.bob;
     const breathe = Math.sin(this.handTime * 1.7) * 0.004;
     // switching items: the hand dips and the new item rises
     this.handEquip = Math.min(1, this.handEquip + dt * 4.5);
@@ -4524,7 +4534,7 @@ export class VoxelGame {
   private updateCamera(dt: number, playing: boolean) {
     const p = this.player;
     if (playing) {
-      const bobStrength = p.onGround ? Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 6) : 0;
+      const bobStrength = (p.onGround ? Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 6) : 0) * settings.bob;
       const bobY = Math.sin(p.bob * 2) * 0.05 * bobStrength;
       const bobX = Math.cos(p.bob) * 0.035 * bobStrength;
       const shake = this.trauma * this.trauma;
@@ -4533,7 +4543,7 @@ export class VoxelGame {
       this.camera.position.set(p.pos.x + bobX, p.pos.y + EYE_HEIGHT + bobY + shakeY * 0.4, p.pos.z);
       this.camera.rotation.set(p.pitch + shakeY * 0.5, p.yaw + shakeX * 0.45, Math.sin(p.bob) * 0.006 * bobStrength + shakeX * 0.18, "YXZ");
       const sprinting = this.keys.has("ControlLeft") || Math.hypot(this.touchMove.x, this.touchMove.y) > 0.93;
-      const baseFov = this.isTouch ? 76 : 72;
+      const baseFov = this.isTouch ? settings.fov + 4 : settings.fov;
       const desired = baseFov + (sprinting ? 4 : 0) + (p.flying ? 3 : 0) + this.fovKick;
       this.camera.fov += (desired - this.camera.fov) * Math.min(1, dt * 9);
       this.camera.updateProjectionMatrix();
@@ -4893,6 +4903,7 @@ export class VoxelGame {
   }
 
   private spawnBurst(x: number, y: number, z: number, color: number, count: number, power: number) {
+    count = Math.round(count * settings.particles);
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
       const c = new THREE.Color(color);
@@ -4991,18 +5002,20 @@ export class VoxelGame {
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.screen !== "playing" || !this.inputEnabled) return;
     if (e.target instanceof HTMLInputElement) return;
-    if (["KeyW", "KeyA", "KeyS", "KeyD", "Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
-    this.keys.add(e.code);
-    if (e.code === "Space" && !e.repeat) this.jump();
-    if (e.code === "KeyF" && !e.repeat) this.toggleFly();
-    if (e.code === "KeyQ" && !e.repeat) this.dropHeld(this.keys.has("ControlLeft") || this.keys.has("ControlRight"));
-    if (e.code.startsWith("Digit")) {
-      const index = Number(e.code.slice(5)) - 1;
+    // rebound keys arrive here as the default key of their action (see settings.ts)
+    const code = remapKey(e.code);
+    if (["KeyW", "KeyA", "KeyS", "KeyD", "Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) || code !== e.code) e.preventDefault();
+    this.keys.add(code);
+    if (code === "Space" && !e.repeat) this.jump();
+    if (code === "KeyF" && !e.repeat) this.toggleFly();
+    if (code === "KeyQ" && !e.repeat) this.dropHeld(this.keys.has("ControlLeft") || this.keys.has("ControlRight"));
+    if (code.startsWith("Digit")) {
+      const index = Number(code.slice(5)) - 1;
       if (index >= 0 && index < this.hotbar.length) this.selectSlot(index);
     }
   };
 
-  private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
+  private onKeyUp = (e: KeyboardEvent) => this.keys.delete(remapKey(e.code));
   private onBlur = () => this.stopInput();
 
   private onWheel = (e: WheelEvent) => {
@@ -5057,8 +5070,8 @@ export class VoxelGame {
     const dx = e.movementX ?? 0;
     const dy = e.movementY ?? 0;
     if (Math.abs(dx) > 80 || Math.abs(dy) > 80) return;
-    this.player.yaw -= dx * 0.0025;
-    this.player.pitch = clamp(this.player.pitch - dy * 0.0025, -1.5, 1.5);
+    this.player.yaw -= dx * 0.0025 * settings.sensitivity;
+    this.player.pitch = clamp(this.player.pitch - dy * 0.0025 * settings.sensitivity, -1.5, 1.5);
   };
 
   private onPointerUp = (e: PointerEvent) => {
@@ -5204,7 +5217,7 @@ export class VoxelGame {
     const rawDpr = window.devicePixelRatio || 1;
     const budget = this.isTouch ? 2_200_000 : 4_000_000;
     const budgetDpr = Math.sqrt(budget / Math.max(1, this.width * this.height));
-    const dpr = Math.max(0.5, Math.min(rawDpr, this.isTouch ? 1.4 : this.lean ? 1.25 : 1.8, budgetDpr) * this.dprScale);
+    const dpr = Math.max(0.5, Math.min(rawDpr, this.isTouch ? 1.4 : this.lean ? 1.25 : 1.8, budgetDpr) * this.dprScale * settings.resolution);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(this.width, this.height, true);
     const aspect = this.width / Math.max(1, this.height);
@@ -5232,7 +5245,7 @@ export class VoxelGame {
     if (playing) {
       // adaptive resolution: when the frame rate sags the picture gets a little less sharp instead of stuttering
       this.adaptTimer += dt;
-      if (this.adaptTimer > 2.5) {
+      if (this.adaptTimer > 2.5 && settings.autoResolution) {
         this.adaptTimer = 0;
         if (this.fps < 38 && this.dprScale > 0.55) {
           this.dprScale = Math.max(0.55, this.dprScale * 0.86);

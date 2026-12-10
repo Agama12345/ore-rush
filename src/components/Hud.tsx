@@ -3,6 +3,7 @@ import type { PublicStats } from "../game/VoxelGame";
 import { BlockIcon, Hearts, Hunger, PauseIcon, PickaxeIcon, SoundIcon, Thermometer, TrophyIcon, VoxelCube, cx } from "./ui";
 import TouchControls from "./TouchControls";
 import { t } from "../game/i18n";
+import { useSettings } from "../game/settings";
 
 type Props = {
   stats: PublicStats;
@@ -46,6 +47,7 @@ export default function Hud({
   onSneak,
   onPlaceHold,
 }: Props) {
+  const cfg = useSettings();
   const sprint = stats.mode === "sprint";
   const survival = stats.mode === "survival";
   const cold = stats.mode === "cold";
@@ -93,7 +95,7 @@ export default function Hud({
         <span className="hud-chip">
           {stats.night ? "🌙" : "☀"} {stats.clock}
         </span>
-        <span className="hud-chip hidden sm:inline-flex">{stats.fps} FPS</span>
+        {cfg.showFps && <span className="hud-chip hidden sm:inline-flex">{stats.fps} FPS</span>}
         {stats.gpu && (
           <span className="hud-chip hidden sm:inline-flex">
             {stats.gpu.calls} draw · {Math.round(stats.gpu.triangles / 1000)}k tri · {stats.gpu.sections}/{stats.gpu.total} sekcji

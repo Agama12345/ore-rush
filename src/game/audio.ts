@@ -10,6 +10,7 @@
  */
 
 import { SAMPLES } from "./sampleData";
+import { settings } from "./settings";
 
 export type Material = "grass" | "stone" | "wood" | "sand" | "glass" | "wool" | "metal" | "plant" | "liquid" | "snow" | "gravel" | "fire";
 
@@ -49,7 +50,7 @@ export class SoundEngine {
 
       // Master bus with limiter & compressor
       this.master = ctx.createGain();
-      this.master.gain.value = 0.85;
+      this.master.gain.value = 0.85 * settings.volume;
 
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -12;
@@ -245,7 +246,12 @@ export class SoundEngine {
 
   setEnabled(v: boolean) {
     this.enabled = v;
-    if (this.master) this.master.gain.value = v ? 0.85 : 0;
+    this.applyVolume();
+  }
+
+  /** master volume from the settings (0 while muted) */
+  applyVolume() {
+    if (this.master) this.master.gain.value = this.enabled ? 0.85 * settings.volume : 0;
   }
 
   setEnvironment(caveFactor: number) {
@@ -1222,7 +1228,7 @@ export class SoundEngine {
       src.start();
     }
 
-    const target = active ? 0.18 * Math.min(1, intensity) : 0;
+    const target = active ? 0.18 * Math.min(1, intensity) * settings.ambient : 0;
     this.ambientWindGain.gain.setTargetAtTime(target, ctx.currentTime, 1.0);
   }
 
