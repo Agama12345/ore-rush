@@ -509,12 +509,12 @@ wss.on("connection", (ws, req) => {
           send(ws, { t: "error", text: result.error });
           return ws.close();
         }
-        const token = m.remember && m.mode !== "token" ? issueToken(result.user) : null;
+        const giveToken = () => (m.remember && m.mode !== "token" ? issueToken(result.user) : null); // only once the sign-in really succeeds
         if (m.probe) {
           // the sign-in check at launch: confirms the account without joining the world
           const recoveryKey = result.user.recovery ? null : newRecoveryKey(result.user);
           if (recoveryKey) saveAll();
-          send(ws, { t: "signed-in", name: result.user.name, recoveryKey, token });
+          send(ws, { t: "signed-in", name: result.user.name, recoveryKey, token: giveToken() });
           return ws.close();
         }
         if (players.size >= MAX_PLAYERS) {
@@ -538,6 +538,7 @@ wss.on("connection", (ws, req) => {
         if (recoveryKey) saveAll();
         const isOp = isOpUser(result.key, result.user);
         players.get(id).op = isOp;
+        const token = giveToken();
         send(ws, { t: "welcome", id, name, op: isOp, recoveryKey, token, seed: world.seed, edits: world.edits, players: list, spawn: last || null });
         broadcast({ t: "join", id, name, skin: players.get(id).skin, armor: players.get(id).armor }, id);
         console.log(`+ ${name} (#${id}) joined, ${players.size} online`);
