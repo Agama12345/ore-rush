@@ -4715,6 +4715,9 @@ export class VoxelGame {
     const pz = this.player.pos.z;
     for (let i = this.itemDrops.length - 1; i >= 0; i--) {
       const drop = this.itemDrops[i];
+      const at = drop.mesh.position;
+      // a flying item waits until the terrain under it is loaded, or it would fall through
+      if (drop.vel && !this.getChunk(Math.floor(at.x / CHUNK_SIZE), Math.floor(at.z / CHUNK_SIZE))) continue;
       drop.age += dt;
       drop.mesh.rotation.y += dt * 2;
       if (drop.vel) {
