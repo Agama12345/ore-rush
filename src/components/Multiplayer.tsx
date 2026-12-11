@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { resetCall, serverAddress, type NetAuth } from "../game/net";
+import { resetCall, serverAddress, takeIssuedToken, type NetAuth } from "../game/net";
 import { clearLogin, knownServers, readSaved, rememberServer, saveLogin } from "../game/session";
 
 export type ChatLine = { id: number; name: string; text: string };
@@ -101,12 +101,13 @@ export function MultiplayerDialog({
         localStorage.setItem("orerush-server", url.trim());
         localStorage.setItem("orerush-account", nick.trim());
       } catch {}
-      await onConnect(addr, { mode: mode === "register" ? "register" : "login", name: nick.trim(), password, email: email.trim() });
+      await onConnect(addr, { mode: mode === "register" ? "register" : "login", name: nick.trim(), password, email: email.trim(), remember });
+      const token = takeIssuedToken();
       try {
         localStorage.setItem("orerush-has-account", "1");
       } catch {}
       rememberServer(url);
-      if (remember) saveLogin(url.trim(), nick.trim(), password, askEvery);
+      if (remember && token) saveLogin(url.trim(), nick.trim(), token, askEvery);
       else clearLogin();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Nie udało się połączyć.");

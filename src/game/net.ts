@@ -2,7 +2,15 @@
    changed blocks; this class only moves messages. */
 export type NetPlayer = { id: number; name: string; skin?: string | null; armor?: number; x: number; y: number; z: number; yaw: number; pitch: number };
 
-export type NetAuth = { mode: "login" | "register"; name: string; password: string; email?: string; skin?: string; armor?: number; probe?: boolean };
+export type NetAuth = { mode: "login" | "register" | "token"; name: string; password: string; token?: string; remember?: boolean; email?: string; skin?: string; armor?: number; probe?: boolean };
+
+/* the "remember me" token the server sent with the last successful sign-in (asked for with `remember: true`) */
+let issuedToken: string | null = null;
+export function takeIssuedToken(): string | null {
+  const token = issuedToken;
+  issuedToken = null;
+  return token;
+}
 export type NetSpawn = { x: number; y: number; z: number; yaw: number; pitch: number };
 
 export type NetHandlers = {
@@ -79,6 +87,7 @@ export class NetClient {
         switch (m.t) {
           case "welcome": {
             window.clearTimeout(timer);
+            if (typeof m.token === "string") issuedToken = m.token;
             const edits: [number, number, number, number][] = [];
             for (const key of Object.keys(m.edits || {})) {
               const [x, y, z] = key.split(",").map(Number);
@@ -91,6 +100,7 @@ export class NetClient {
           }
           case "signed-in":
             window.clearTimeout(timer);
+            if (typeof m.token === "string") issuedToken = m.token;
             handlers.onWelcome({ id: -1, name: String(m.name || auth.name), op: false, recoveryKey: typeof m.recoveryKey === "string" ? m.recoveryKey : null, seed: 0, edits: [], players: [], spawn: null });
             settled = true;
             resolve();
