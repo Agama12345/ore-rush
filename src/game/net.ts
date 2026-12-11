@@ -16,12 +16,6 @@ export type NetHandlers = {
   onClose(reason: string): void;
 };
 
-let waitNote: ((text: string) => void) | null = null;
-/** the UI listens here for "server is waking up" style notes */
-export function setNetWait(fn: ((text: string) => void) | null) {
-  waitNote = fn;
-}
-
 export class NetClient {
   private ws: WebSocket | null = null;
   private opened = false;
@@ -32,7 +26,6 @@ export class NetClient {
     const started = Date.now();
     for (let attempt = 0; ; attempt++) {
       try {
-        if (attempt > 0) waitNote?.("Serwer się budzi… to może potrwać do minuty.");
         await this.connectOnce(url, auth, handlers);
         return;
       } catch (e) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { resetCall, serverAddress, setNetWait, type NetAuth } from "../game/net";
+import { resetCall, serverAddress, type NetAuth } from "../game/net";
 
 export type ChatLine = { id: number; name: string; text: string };
 
@@ -87,7 +87,6 @@ export function MultiplayerDialog({
     const addr = address();
     setBusy(true);
     setError("");
-    setNetWait((t) => setInfo(t));
     try {
       try {
         localStorage.setItem("orerush-server", url.trim());
@@ -101,8 +100,6 @@ export function MultiplayerDialog({
       setError(e instanceof Error ? e.message : "Nie udało się połączyć.");
       setInfo("");
       setBusy(false);
-    } finally {
-      setNetWait(null);
     }
   };
 

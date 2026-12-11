@@ -52,7 +52,7 @@ export function BootScreen({ lang, engineReady, onDone }: Props) {
     const t = window.setInterval(() => setTipIndex((i) => (i + 1) % TIPS.length), 4800);
     const p = window.setInterval(() => setPicture((i) => (i + 1) % PICTURES.length), 5200);
     const m = window.setTimeout(() => setMinTime(true), 2600);
-    const g = window.setTimeout(() => setGiveUp(true), 9000);
+    const g = window.setTimeout(() => setGiveUp(true), 75000);
     (document.fonts?.ready ?? Promise.resolve()).then(() => setFontsReady(true), () => setFontsReady(true));
     return () => {
       window.clearInterval(t);
@@ -116,6 +116,7 @@ export function BootScreen({ lang, engineReady, onDone }: Props) {
             <li key={s.label} data-s={s.state}>
               <i aria-hidden />
               {s.label}
+              {s.label === (pl ? "Serwer" : "Server") && s.state === "work" && <em>{pl ? " (może to chwilę potrwać)" : " (this can take a moment)"}</em>}
               {s.state === "bg" && <em>{pl ? " (budzi się w tle)" : " (waking in background)"}</em>}
               {s.state === "bad" && <em>{pl ? " (nie odpowiada)" : " (no answer)"}</em>}
             </li>
