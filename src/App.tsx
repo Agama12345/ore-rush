@@ -57,6 +57,7 @@ const EMPTY_STATS: PublicStats = {
   target: null,
   biome: "",
   clock: "06:00",
+  season: t("season.spring"),
   night: false,
   position: { x: 0, y: 0, z: 0 },
   flying: false,

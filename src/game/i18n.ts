@@ -30,6 +30,10 @@ export function setLang(lang: Lang) {
 type Entry = { en: string; pl: string };
 
 const D: Record<string, Entry> = {
+  "season.spring": { en: "Spring", pl: "Wiosna" },
+  "season.summer": { en: "Summer", pl: "Lato" },
+  "season.autumn": { en: "Autumn", pl: "Jesień" },
+  "season.winter": { en: "Winter", pl: "Zima" },
   /* ---------- menu ---------- */
   tagline: { en: "an infinite voxel world", pl: "nieskończony świat z klocków" },
   badge: { en: "biomes · caves · ores · day & night", pl: "biomy · jaskinie · rudy · dzień i noc" },

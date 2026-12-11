@@ -92,6 +92,7 @@ export default function Hud({
           {stats.position.x} {stats.position.y} {stats.position.z}
         </span>
         <span className="hud-chip">{stats.biome}</span>
+        <span className="hud-chip">{stats.season}</span>
         <span className="hud-chip">
           {stats.night ? "🌙" : "☀"} {stats.clock}
         </span>

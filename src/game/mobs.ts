@@ -105,6 +105,8 @@ const rng = (seed: number): Rng => {
 };
 
 let atlasTexture: THREE.CanvasTexture | null = null;
+let animalBaseTiles: Map<Tile, ImageData> | null = null;
+let animalSeason = -1;
 
 function paint(
   ctx: CanvasRenderingContext2D,
@@ -397,6 +399,40 @@ function buildAtlas(): THREE.CanvasTexture {
 function atlas(): THREE.CanvasTexture {
   if (!atlasTexture) atlasTexture = buildAtlas();
   return atlasTexture;
+}
+
+export function setAnimalSeason(season: number): boolean {
+  const texture = atlas();
+  if (animalSeason === season) return false;
+  const canvas = texture.image as HTMLCanvasElement;
+  const ctx = canvas.getContext("2d")!;
+  const tiles = [Tile.PigSkin, Tile.CowHide, Tile.Wool, Tile.Feather, Tile.SheepSkin];
+  if (!animalBaseTiles) {
+    animalBaseTiles = new Map(
+      tiles.map((tile) => [tile, ctx.getImageData((tile % COLS) * TILE, Math.floor(tile / COLS) * TILE, TILE, TILE)]),
+    );
+  }
+
+  const tints: [number, number, number][] = [
+    [1.08, 1.12, 0.98],
+    [1, 1, 1],
+    [1.18, 0.9, 0.72],
+    [0.88, 0.98, 1.12],
+  ];
+  const tint = tints[((season % tints.length) + tints.length) % tints.length];
+  for (const tile of tiles) {
+    const base = animalBaseTiles.get(tile)!;
+    const image = new ImageData(new Uint8ClampedArray(base.data), base.width, base.height);
+    for (let i = 0; i < image.data.length; i += 4) {
+      image.data[i] = Math.min(255, image.data[i] * tint[0]);
+      image.data[i + 1] = Math.min(255, image.data[i + 1] * tint[1]);
+      image.data[i + 2] = Math.min(255, image.data[i + 2] * tint[2]);
+    }
+    ctx.putImageData(image, (tile % COLS) * TILE, Math.floor(tile / COLS) * TILE);
+  }
+  texture.needsUpdate = true;
+  animalSeason = season;
+  return true;
 }
 
 type Faces = { all: Tile; front?: Tile; back?: Tile; top?: Tile; bottom?: Tile; side?: Tile };
