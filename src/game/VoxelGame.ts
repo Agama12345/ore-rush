@@ -4037,7 +4037,7 @@ export class VoxelGame {
       /* voices */
       mob.soundTimer -= dt;
       if (mob.soundTimer <= 0) {
-        mob.soundTimer = 4 + Math.random() * 9;
+        mob.soundTimer = (mob.kind === 8 ? 3 + Math.random() * 5 : 4 + Math.random() * 9);
         // animal voices carry 9 blocks, no further
         if (distToPlayer < MOB_HEARING_RANGE) this.sfx.mob(mob.kind);
       }

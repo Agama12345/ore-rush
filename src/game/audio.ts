@@ -68,7 +68,7 @@ export class SoundEngine {
       this.reverbNode = ctx.createConvolver();
       this.reverbNode.buffer = this.buildReverbImpulse(ctx, 2.0, 2.5);
       this.reverbSend = ctx.createGain();
-      this.reverbSend.gain.value = 0.08;
+      this.reverbSend.gain.value = 0.03;
       this.reverbSend.connect(this.reverbNode).connect(this.master);
 
       // Noise buffers
@@ -139,7 +139,6 @@ export class SoundEngine {
     }
     node.connect(gain);
     gain.connect(this.dry);
-    if (this.reverbSend) gain.connect(this.reverbSend);
     if (opts.maxDur) src.start(t0, 0, opts.maxDur + 0.05);
     else src.start(t0);
     return true;
@@ -256,7 +255,7 @@ export class SoundEngine {
 
   setEnvironment(caveFactor: number) {
     if (!this.ctx || !this.reverbSend) return;
-    const rev = 0.06 + Math.min(1, Math.max(0, caveFactor)) * 0.45;
+    const rev = 0.025 + Math.min(1, Math.max(0, caveFactor)) * 0.45;
     this.reverbSend.gain.setTargetAtTime(rev, this.ctx.currentTime, 0.4);
   }
 
@@ -372,7 +371,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
 
     src.connect(filter).connect(gain).connect(this.dry);
-    if (this.reverbSend) gain.connect(this.reverbSend);
+
     src.start(t0, Math.random() * 0.5);
     src.stop(t0 + dur + 0.05);
   }
@@ -395,7 +394,7 @@ export class SoundEngine {
     delay?: number;
   }) {
     const ctx = this.ensure();
-    if (!ctx || !this.dry || !this.reverbSend) return;
+    if (!ctx || !this.dry) return;
     // every call is a little different, like a real animal
     const varied = 0.95 + Math.random() * 0.1;
 
@@ -409,7 +408,7 @@ export class SoundEngine {
     masterGain.gain.setValueAtTime(vol, t0 + dur * 0.7);
     masterGain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     masterGain.connect(this.dry);
-    masterGain.connect(this.reverbSend);
+
 
     // Glottal source: saw + triangle with the harsh top end rolled off, so it does not buzz like a synth
     const sourceBus = ctx.createGain();
@@ -998,8 +997,9 @@ export class SoundEngine {
 
   hit(crit = false) {
     // flesh thump, bone tick and, on a critical blow, a bright ring of steel
-    this.noise(0.14, crit ? 0.38 : 0.28, 900, "lowpass");
-    this.noise(0.07, crit ? 0.34 : 0.26, 1900, "bandpass", 0, 1.1); // the crack: carries on small speakers too
+    this.playSample("dig_snappy", { vol: crit ? 0.9 : 0.7, rate: crit ? 0.8 : 0.95, maxDur: 0.25 });
+    this.noise(0.14, crit ? 0.6 : 0.5, 900, "lowpass");
+    this.noise(0.07, crit ? 0.5 : 0.42, 1900, "bandpass", 0, 1.1); // the crack: carries on small speakers too
     this.noise(0.05, crit ? 0.2 : 0.14, 3400, "highpass", 0.005);
     this.tone(crit ? 360 : 220, 0.12, { type: "triangle", vol: 0.22, slide: 95 });
     this.tone(110, 0.1, { type: "sine", vol: crit ? 0.26 : 0.18, slide: 55 });
@@ -1261,7 +1261,7 @@ export class SoundEngine {
           { f: 1000, gain: 0.75, q: 6.0 },
           { f: 2300, gain: 0.25, q: 6.0 },
         ],
-        volume: 0.3,
+        volume: 0.65,
         throatRoughness: 0.2,
         tremoloRate: 5,
         tremoloDepth: 5,
@@ -1280,7 +1280,7 @@ export class SoundEngine {
         { f: 1350, gain: 0.8, q: 5.5 },
         { f: 2500, gain: 0.3, q: 6.0 },
       ],
-      volume: 0.32,
+      volume: 0.65,
       throatRoughness: 0.3,
       flutterRate: 34,
       flutterDepth: 0.25,
