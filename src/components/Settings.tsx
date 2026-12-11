@@ -157,6 +157,7 @@ export default function SettingsDialog({ lang, touch, renderDistance, onRenderDi
               <>
                 <Slider label={T("Głośność ogólna", "Master volume")} value={s.volume} min={0} max={1} step={0.05} show={pct(s.volume)} onChange={(v) => changeSettings({ volume: v })} onDone={() => sound.ui()} />
                 <Slider label={T("Wiatr i odgłosy natury", "Wind and ambience")} value={s.ambient} min={0} max={1} step={0.05} show={pct(s.ambient)} onChange={(v) => changeSettings({ ambient: v })} />
+                <Slider label={T("Muzyka w tle", "Background music")} value={s.music} min={0} max={1} step={0.05} show={pct(s.music)} onChange={(v) => { changeSettings({ music: v }); sound.applyVolume(); }} />
               </>
             )}
 

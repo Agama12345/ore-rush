@@ -4,6 +4,8 @@ import Inventory from "./components/Inventory";
 import SkinEditor from "./components/SkinEditor";
 import StartScreen from "./components/StartScreen";
 import { BootScreen } from "./components/Boot";
+import { isFresh, readSaved } from "./game/session";
+import { serverAddress } from "./game/net";
 import { ChatOverlay, MultiplayerDialog, type ChatLine } from "./components/Multiplayer";
 import type { NetAuth } from "./game/net";
 import { FeedbackLayer, GameOver, HelpModal, PauseMenu } from "./components/Overlays";
@@ -120,6 +122,9 @@ export default function App() {
   const [lang, setLangState] = useState<Lang>(getLang);
   const [engineReady, setEngineReady] = useState(false);
   const [booting, setBooting] = useState(true);
+  const [gate, setGate] = useState(false);
+  const [gateError, setGateError] = useState("");
+  const [autoJoin, setAutoJoin] = useState(false);
   const [screen, setScreen] = useState<GameScreen>("menu");
   const screenRef = useRef<GameScreen>("menu");
   const [stats, setStats] = useState<PublicStats>(EMPTY_STATS);
@@ -306,6 +311,19 @@ export default function App() {
     game.startRun(mode);
   }, []);
 
+  /* every menu button clicks; the background music starts with the first touch (browsers need one) */
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      sound.startMusic();
+      const el = (e.target as HTMLElement | null)?.closest?.("button, [role=button], .menu-row, summary, select");
+      if (el && !(el as HTMLButtonElement).disabled) sound.uiClick();
+    };
+    const onKey = () => sound.startMusic();
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey, { once: true });
+    return () => window.removeEventListener("pointerdown", onDown, true);
+  }, []);
+
   const connectServer = useCallback(async (url: string, auth: NetAuth) => {
     const game = gameRef.current;
     if (!game) return;
@@ -319,6 +337,25 @@ export default function App() {
     savedRunRef.current = null;
     game.setInputEnabled(true);
   }, []);
+
+  /* launch order: load (and wake the saved server) -> log in -> the world loads -> play */
+  const afterBoot = useCallback(() => {
+    setBooting(false);
+    const saved = readSaved();
+    if (saved && isFresh(saved)) {
+      setAutoJoin(true);
+      connectServer(serverAddress(saved.url), { mode: "login", name: saved.name, password: saved.password, email: "" })
+        .catch((e) => {
+          setGateError(e instanceof Error ? e.message : "Nie udało się zalogować.");
+          setGate(true);
+          setShowMulti(true);
+        })
+        .finally(() => setAutoJoin(false));
+    } else {
+      setGate(true);
+      setShowMulti(true);
+    }
+  }, [connectServer]);
 
   useEffect(() => {
     if (screen === "menu") gameRef.current?.leaveServer();
@@ -519,11 +556,15 @@ export default function App() {
           onLang={changeLang}
           onSkin={() => setShowSkin(true)}
           onSettings={() => setShowSettings(true)}
-          onMultiplayer={() => setShowMulti(true)}
+          onMultiplayer={() => {
+            setGate(false);
+            setGateError("");
+            setShowMulti(true);
+          }}
         />
       )}
 
-      {booting && <BootScreen lang={lang} engineReady={engineReady} onDone={() => setBooting(false)} />}
+      {booting && <BootScreen lang={lang} engineReady={engineReady} onDone={afterBoot} />}
 
       {recoveryKey && (
         <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4">
@@ -555,7 +596,16 @@ export default function App() {
         />
       )}
 
-      {showMulti && screen === "menu" && <MultiplayerDialog defaultName={name} onConnect={connectServer} onClose={() => setShowMulti(false)} />}
+      {showMulti && screen === "menu" && <MultiplayerDialog gate={gate} initialError={gateError} defaultName={name} onConnect={connectServer} onClose={() => { setShowMulti(false); setGate(false); }} />}
+
+      {autoJoin && (
+        <div className="boot" role="status">
+          <div className="boot-name">
+            Ore Rush
+            <span>{lang === "pl" ? "logowanie i wczytywanie świata…" : "signing in and loading the world…"}</span>
+          </div>
+        </div>
+      )}
 
       {(screen === "playing" || screen === "paused") && gameRef.current?.online && (
         <ChatOverlay lines={chat} open={chatOpen} onSend={(text) => gameRef.current?.sendChat(text)} onClose={closeChat} />

@@ -29,6 +29,7 @@ export type Settings = {
   showFps: boolean;
   volume: number; // 0-1 master
   ambient: number; // 0-1 wind and nature
+  music: number; // 0-1 background music
   keys: Record<KeyAction, string>;
 };
 
@@ -42,6 +43,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showFps: true,
   volume: 1,
   ambient: 1,
+  music: 0.5,
   keys: { ...DEFAULT_KEYS },
 };
 
@@ -62,6 +64,7 @@ function load(): Settings {
       s.showFps = raw.showFps !== false;
       s.volume = clampNum(raw.volume, 0, 1, s.volume);
       s.ambient = clampNum(raw.ambient, 0, 1, s.ambient);
+      s.music = clampNum(raw.music, 0, 1, s.music);
       if (raw.keys && typeof raw.keys === "object") for (const a of KEY_ACTIONS) if (typeof raw.keys[a] === "string" && raw.keys[a]) s.keys[a] = raw.keys[a];
     }
   } catch {
@@ -115,7 +118,7 @@ export function bindKey(action: KeyAction, code: string) {
 
 export function resetSettings(part: "graphics" | "sound" | "keys") {
   if (part === "keys") settings.keys = { ...DEFAULT_KEYS };
-  else if (part === "sound") Object.assign(settings, { volume: DEFAULT_SETTINGS.volume, ambient: DEFAULT_SETTINGS.ambient });
+  else if (part === "sound") Object.assign(settings, { volume: DEFAULT_SETTINGS.volume, ambient: DEFAULT_SETTINGS.ambient, music: DEFAULT_SETTINGS.music });
   else Object.assign(settings, { fov: 72, sensitivity: 1, resolution: 1, autoResolution: true, bob: 1, particles: 1, showFps: true });
   commit();
 }

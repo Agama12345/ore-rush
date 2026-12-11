@@ -251,6 +251,7 @@ export class SoundEngine {
   /** master volume from the settings (0 while muted) */
   applyVolume() {
     if (this.master) this.master.gain.value = this.enabled ? 0.85 * settings.volume : 0;
+    if (this.musicBus) this.musicBus.gain.value = settings.music * 0.9;
   }
 
   setEnvironment(caveFactor: number) {
@@ -996,17 +997,10 @@ export class SoundEngine {
   }
 
   hit(crit = false) {
-    // flesh thump, bone tick and, on a critical blow, a bright ring of steel
-    this.playSample("dig_snappy", { vol: crit ? 0.9 : 0.7, rate: crit ? 0.8 : 0.95, maxDur: 0.25 });
-    this.noise(0.14, crit ? 0.6 : 0.5, 900, "lowpass");
-    this.noise(0.07, crit ? 0.5 : 0.42, 1900, "bandpass", 0, 1.1); // the crack: carries on small speakers too
-    this.noise(0.05, crit ? 0.2 : 0.14, 3400, "highpass", 0.005);
-    this.tone(crit ? 360 : 220, 0.12, { type: "triangle", vol: 0.22, slide: 95 });
-    this.tone(110, 0.1, { type: "sine", vol: crit ? 0.26 : 0.18, slide: 55 });
-    if (crit) {
-      this.tone(720, 0.16, { type: "sine", vol: 0.14, delay: 0.02, slide: 380 });
-      this.tone(1480, 0.22, { type: "sine", vol: 0.07, delay: 0.03, slide: 1100 });
-    }
+    // one clean thump with a short skin-slap on top; a critical blow adds a small bright tick
+    this.tone(crit ? 150 : 125, 0.11, { type: "sine", vol: crit ? 0.42 : 0.34, slide: 52 });
+    this.noise(0.06, crit ? 0.3 : 0.24, 1300, "bandpass", 0, 0.9);
+    if (crit) this.tone(980, 0.07, { type: "triangle", vol: 0.1, slide: 620, delay: 0.01 });
   }
 
   /** the last blow: a deeper crunch and a short rising sparkle for the defeat */
@@ -1142,7 +1136,91 @@ export class SoundEngine {
   }
 
   ui() {
-    this.tone(650, 0.05, { type: "triangle", vol: 0.08, slide: 850 });
+    this.uiClick();
+  }
+
+  /** a short wooden tick for every menu button */
+  uiClick() {
+    if (!this.throttle("ui_click", 0.05)) return;
+    this.tone(540, 0.045, { type: "triangle", vol: 0.1, slide: 340 });
+    this.noise(0.025, 0.05, 2400, "bandpass", 0, 1.2);
+  }
+
+  /** a softer, lower tick for closing and going back */
+  back() {
+    if (!this.throttle("ui_click", 0.05)) return;
+    this.tone(380, 0.05, { type: "triangle", vol: 0.09, slide: 230 });
+  }
+
+  /* ---------------------------------------------------------------
+   *  Background music: a slow, generated tune (pentatonic over a four-chord loop)
+   * --------------------------------------------------------------- */
+  private musicBus: GainNode | null = null;
+  private musicTimer: number | null = null;
+  private musicStep = 0;
+
+  private musicNote(freq: number, at: number, dur: number, vol: number, type: OscillatorType, attack = 0.6) {
+    const ctx = this.ctx;
+    const bus = this.musicBus;
+    if (!ctx || !bus) return;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(vol, at + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 1500;
+    osc.connect(g).connect(lp).connect(bus);
+    osc.start(at);
+    osc.stop(at + dur + 0.1);
+  }
+
+  private musicTick() {
+    const ctx = this.ensure();
+    if (!ctx || !this.musicBus || ctx.state !== "running") return;
+    const now = ctx.currentTime + 0.05;
+    // Am - F - C - G, four ticks each
+    const roots = [220, 174.61, 130.81 * 2, 196];
+    const scale = [0, 3, 5, 7, 10]; // minor pentatonic steps
+    const chordIndex = Math.floor(this.musicStep / 4) % 4;
+    const root = roots[chordIndex];
+    if (this.musicStep % 4 === 0) {
+      this.musicNote(root / 2, now, 9, 0.07, "sine", 1.6);
+      this.musicNote(root * 1.5 / 2, now + 0.1, 9, 0.04, "sine", 1.8);
+    }
+    const notes = Math.random() < 0.7 ? 1 : 0;
+    for (let i = 0; i < notes + (Math.random() < 0.2 ? 1 : 0); i++) {
+      const step = scale[Math.floor(Math.random() * scale.length)] + (Math.random() < 0.4 ? 12 : 0);
+      const f = root * Math.pow(2, step / 12);
+      this.musicNote(f, now + i * 0.9 + Math.random() * 0.4, 3.2, 0.05, "triangle", 0.05);
+    }
+    this.musicStep++;
+  }
+
+  startMusic() {
+    if (this.musicTimer !== null) return;
+    const ctx = this.ensure();
+    if (!ctx || !this.master) return;
+    if (!this.musicBus) {
+      const bus = ctx.createGain();
+      const delay = ctx.createDelay(1.5);
+      delay.delayTime.value = 0.62;
+      const fb = ctx.createGain();
+      fb.gain.value = 0.38;
+      const wet = ctx.createGain();
+      wet.gain.value = 0.5;
+      bus.connect(this.master);
+      bus.connect(delay);
+      delay.connect(fb).connect(delay);
+      delay.connect(wet).connect(this.master);
+      this.musicBus = bus;
+    }
+    this.applyVolume();
+    this.musicTick();
+    this.musicTimer = window.setInterval(() => this.musicTick(), 2600);
   }
 
   select() {
