@@ -395,6 +395,7 @@ export default function App() {
     setAutoJoin(true);
     connectServer(account.url, account.auth)
       .catch((e) => {
+        if (account.auth.mode === "token") setAccount(null); // a rejected saved token is not tried again
         setGateError(e instanceof Error ? e.message : "Nie udało się połączyć.");
         setShowMulti(true);
       })
