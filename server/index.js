@@ -139,7 +139,7 @@ function saveAll() {
 }
 const rememberPositions = () => {
   players.forEach((p) => {
-    if (p.has && p.account) {
+    if (p.has && p.account && accounts.users[p.account]) {
       accounts.users[p.account].last = { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
       accountsDirty = true;
     }
@@ -172,6 +172,7 @@ require("node:readline")
     } else if (cmd === "list") {
       console.log(players.size ? [...players.values()].map((p) => p.name).join(", ") : "Nikogo nie ma online.");
     } else if (cmd === "deleteall") {
+      players.forEach((p) => p.ws.close());
       accounts = { users: {} };
       accountsDirty = true;
       saveAll();
@@ -179,6 +180,7 @@ require("node:readline")
     } else if (cmd.startsWith("delete ")) {
       const who = line.trim().split(/\s+/)[1].toLowerCase();
       if (accounts.users[who]) {
+        players.forEach((p) => p.account === who && p.ws.close());
         delete accounts.users[who];
         accountsDirty = true;
         saveAll();
@@ -448,8 +450,16 @@ wss.on("connection", (ws, req) => {
       authing = true;
       try {
         const result = await authenticate(m, ip);
+        if (ws.readyState !== 1) return; // the client left while the password was being checked
         if (result.error) {
           send(ws, { t: "error", text: result.error });
+          return ws.close();
+        }
+        if (m.probe) {
+          // the sign-in check at launch: confirms the account without joining the world
+          const recoveryKey = result.user.recovery ? null : newRecoveryKey(result.user);
+          if (recoveryKey) saveAll();
+          send(ws, { t: "signed-in", name: result.user.name, recoveryKey });
           return ws.close();
         }
         if (players.size >= MAX_PLAYERS) {
@@ -555,7 +565,7 @@ wss.on("connection", (ws, req) => {
   ws.on("close", () => {
     if (!joined) return;
     const me = players.get(id);
-    if (me && me.has) {
+    if (me && me.has && accounts.users[me.account]) {
       accounts.users[me.account].last = { x: me.x, y: me.y, z: me.z, yaw: me.yaw, pitch: me.pitch };
       accountsDirty = true;
       saveAll();

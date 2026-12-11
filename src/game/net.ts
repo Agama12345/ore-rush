@@ -2,7 +2,7 @@
    changed blocks; this class only moves messages. */
 export type NetPlayer = { id: number; name: string; skin?: string | null; armor?: number; x: number; y: number; z: number; yaw: number; pitch: number };
 
-export type NetAuth = { mode: "login" | "register"; name: string; password: string; email?: string; skin?: string; armor?: number };
+export type NetAuth = { mode: "login" | "register"; name: string; password: string; email?: string; skin?: string; armor?: number; probe?: boolean };
 export type NetSpawn = { x: number; y: number; z: number; yaw: number; pitch: number };
 
 export type NetHandlers = {
@@ -89,6 +89,12 @@ export class NetClient {
             resolve();
             break;
           }
+          case "signed-in":
+            window.clearTimeout(timer);
+            handlers.onWelcome({ id: -1, name: String(m.name || auth.name), op: false, recoveryKey: typeof m.recoveryKey === "string" ? m.recoveryKey : null, seed: 0, edits: [], players: [], spawn: null });
+            settled = true;
+            resolve();
+            break;
           case "error":
             fail(String(m.text || "Błąd serwera."));
             ws.close();

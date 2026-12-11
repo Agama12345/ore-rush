@@ -343,7 +343,7 @@ export default function App() {
   const signIn = useCallback(async (url: string, auth: NetAuth) => {
     const probe = new NetClient();
     const none = () => {};
-    await probe.connect(url, auth, {
+    await probe.connect(url, { ...auth, probe: true }, {
       onWelcome: (info) => {
         if (info.recoveryKey) setRecoveryKey(info.recoveryKey);
       },
