@@ -1015,7 +1015,7 @@ export class VoxelGame {
       chests: [...this.chests.entries()].map(([key, list]) => [key, slots(list)]),
       furnaces: [...this.furnaces.entries()].map(([key, f]) => [key, slots([f.input, f.fuel, f.output]), f.burn, f.burnMax, f.cook]),
       fluids: [...this.fluidLevels.entries()],
-      drops: this.itemDrops.map((d) => [d.id, d.count, +d.mesh.position.x.toFixed(2), +d.mesh.position.y.toFixed(2), +d.mesh.position.z.toFixed(2), +d.baseY.toFixed(2), Math.round(d.age)]),
+      drops: this.itemDrops.map((d) => [d.id, d.count, +d.mesh.position.x.toFixed(2), +d.mesh.position.y.toFixed(2), +d.mesh.position.z.toFixed(2), +d.baseY.toFixed(2), Math.round(d.age), d.vel ? 1 : 0]),
     };
     try {
       window.localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -1092,11 +1092,12 @@ export class VoxelGame {
     this.camera.position.set(px, py + 0.05 + EYE_HEIGHT, pz);
     this.camera.rotation.set(pitch, yaw, 0, "YXZ");
 
-    ((data.drops ?? []) as number[][]).forEach(([id, count, x, y, z, baseY, age]) => {
+    ((data.drops ?? []) as number[][]).forEach(([id, count, x, y, z, baseY, age, flying]) => {
       const drop = this.spawnItemDrop(id, count, Math.floor(x), Math.floor(y), Math.floor(z));
       drop.mesh.position.set(x, y, z);
       drop.baseY = baseY;
       drop.age = age;
+      if (flying) drop.vel = new THREE.Vector3(); // saved mid-throw: let it fall the rest of the way
     });
 
     this.spawnMobs(true);
