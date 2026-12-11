@@ -4,13 +4,16 @@
 const KEY = "orerush-login.v1";
 const SERVERS = "orerush-servers";
 
-export type SavedLogin = { url: string; name: string; password: string; savedAt: number; askEvery: number };
+/* `token` comes from the server; `password` is only in logins saved by older versions and is swapped for a token on the
+   next sign-in */
+export type SavedLogin = { url: string; name: string; token?: string; password?: string; savedAt: number; askEvery: number };
 
 export function readSaved(): SavedLogin | null {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    if (raw && typeof raw.url === "string" && typeof raw.name === "string" && typeof raw.password === "string") {
-      return { url: raw.url, name: raw.name, password: raw.password, savedAt: Number(raw.savedAt) || 0, askEvery: Math.min(100, Math.max(0, Number(raw.askEvery) || 0)) };
+    if (raw && typeof raw.url === "string" && typeof raw.name === "string" && (typeof raw.token === "string" || typeof raw.password === "string")) {
+      const secret = typeof raw.token === "string" ? { token: raw.token as string } : { password: raw.password as string };
+      return { url: raw.url, name: raw.name, ...secret, savedAt: Number(raw.savedAt) || 0, askEvery: Math.min(100, Math.max(0, Number(raw.askEvery) || 0)) };
     }
   } catch {}
   return null;
@@ -20,9 +23,9 @@ export function isFresh(s: SavedLogin): boolean {
   return s.askEvery === 0 || Date.now() - s.savedAt < s.askEvery * 86_400_000;
 }
 
-export function saveLogin(url: string, name: string, password: string, askEvery: number) {
+export function saveLogin(url: string, name: string, token: string, askEvery: number, savedAt = Date.now()) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ url, name, password, savedAt: Date.now(), askEvery }));
+    localStorage.setItem(KEY, JSON.stringify({ url, name, token, savedAt, askEvery }));
   } catch {}
 }
 

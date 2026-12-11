@@ -197,6 +197,7 @@ require("node:readline")
         hashPassword(pass, salt).then((hash) => {
           target.salt = salt;
           target.hash = hash;
+          delete target.tokens;
           accountsDirty = true;
           saveAll();
           console.log(`Hasło konta ${target.name} zmienione.`);
@@ -227,6 +228,19 @@ async function authenticate(m, ip) {
   const name = String(m.name || "").trim();
   const password = String(m.password || "");
   if (!NAME_RE.test(name)) return { error: "Nazwa: 3–16 znaków (litery, cyfry, _ lub -)." };
+  if (m.mode === "token") {
+    if (tooManyFailures(ip)) return { error: "Za dużo nieudanych prób. Spróbuj za kilka minut." };
+    const user = accounts.users[name.toLowerCase()];
+    const token = String(m.token || "");
+    const hash = /^[0-9a-f]{64}$/.test(token) ? sha(token) : "";
+    const now = Date.now();
+    const ok = user && hash && (user.tokens || []).some((t) => t.exp > now && crypto.timingSafeEqual(Buffer.from(t.hash), Buffer.from(hash)));
+    if (!ok) {
+      noteFailure(ip);
+      return { error: "Zapamiętane logowanie wygasło. Zaloguj się hasłem." };
+    }
+    return { key: name.toLowerCase(), user };
+  }
   if (password.length < 4 || password.length > 64) return { error: "Hasło musi mieć 4–64 znaków." };
   const key = name.toLowerCase();
   if (tooManyFailures(ip)) return { error: "Za dużo nieudanych prób. Spróbuj za kilka minut." };
@@ -344,6 +358,7 @@ async function resetConfirm(m, ip) {
   const salt = crypto.randomBytes(16).toString("hex");
   accounts.users[key].salt = salt;
   accounts.users[key].hash = await hashPassword(password, salt);
+  delete accounts.users[key].tokens;
   accountsDirty = true;
   saveAll();
   resets.delete(key);
@@ -359,6 +374,18 @@ const OPS = String(process.env.OPS || "").toLowerCase().split(",").map((x) => x.
 const isOpUser = (key, user) => !!(user && user.op) || OPS.includes(String(key).toLowerCase());
 
 const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/* "remember me" gets a random token (only its hash is stored), so the browser never keeps the password; a device keeps
+   it for a year, an account holds at most 5, and changing the password drops them all */
+const TOKEN_LIFE = 365 * 86_400_000;
+function issueToken(user) {
+  const token = crypto.randomBytes(32).toString("hex");
+  const now = Date.now();
+  user.tokens = [...(user.tokens || []).filter((t) => t.exp > now), { hash: sha(token), exp: now + TOKEN_LIFE }].slice(-5);
+  accountsDirty = true;
+  saveAll();
+  return token;
+}
+
 function newRecoveryKey(user) {
   let key = "";
   for (let i = 0; i < 12; i++) key += KEY_ALPHABET[crypto.randomInt(0, KEY_ALPHABET.length)];
@@ -385,6 +412,7 @@ async function resetWithKey(m, ip) {
   const salt = crypto.randomBytes(16).toString("hex");
   user.salt = salt;
   user.hash = await hashPassword(password, salt);
+  delete user.tokens;
   const fresh = newRecoveryKey(user); // the old key is used up
   saveAll();
   console.log(`password reset with recovery key: ${user.name}`);
@@ -416,13 +444,39 @@ const cleanSkin = (s) => (typeof s === "string" && s.length < 30000 && /^data:im
 const cleanArmor = (a) => (Number.isInteger(a) && a <= 0 && a > -5000 ? a : 0);
 const num = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 
+const PRIVATE_ADDR = /^(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)|^::1$|^f[cd]/i;
+/* x-forwarded-for can be typed by anyone, so it only counts when the connection comes from a proxy in front of the
+   server (Render, Railway, Fly connect from private addresses); the proxy appends the real client address last */
+function clientIp(req) {
+  const direct = req.socket.remoteAddress || "";
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return forwarded.length && PRIVATE_ADDR.test(direct) ? forwarded[forwarded.length - 1] : direct;
+}
+const EDIT_BURST = 3000; // a chain of TNT can change a few thousand blocks at once
+const EDIT_RATE = 0.3; // edits per millisecond refilled into the budget
+const EDIT_REACH = 160; // blocks from the player's last known position
+
 function attach() {
+// a connection that stopped answering pings (lost Wi-Fi, closed laptop) is dropped, so its account is free again
+const heartbeat = setInterval(() => {
+  wss.clients.forEach((client) => {
+    if (client.isAlive === false) return client.terminate();
+    client.isAlive = false;
+    client.ping();
+  });
+}, 30_000);
+wss.on("close", () => clearInterval(heartbeat));
 wss.on("connection", (ws, req) => {
-  const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+  const ip = clientIp(req);
   let id = 0;
   let joined = false;
   let authing = false;
   let lastChat = 0;
+  let lastPos = 0;
+  let editBudget = EDIT_BURST;
+  let editAt = Date.now();
+  ws.isAlive = true;
+  ws.on("pong", () => (ws.isAlive = true));
 
   ws.on("message", async (raw) => {
     let m;
@@ -455,11 +509,12 @@ wss.on("connection", (ws, req) => {
           send(ws, { t: "error", text: result.error });
           return ws.close();
         }
+        const token = m.remember && m.mode !== "token" ? issueToken(result.user) : null;
         if (m.probe) {
           // the sign-in check at launch: confirms the account without joining the world
           const recoveryKey = result.user.recovery ? null : newRecoveryKey(result.user);
           if (recoveryKey) saveAll();
-          send(ws, { t: "signed-in", name: result.user.name, recoveryKey });
+          send(ws, { t: "signed-in", name: result.user.name, recoveryKey, token });
           return ws.close();
         }
         if (players.size >= MAX_PLAYERS) {
@@ -483,7 +538,7 @@ wss.on("connection", (ws, req) => {
         if (recoveryKey) saveAll();
         const isOp = isOpUser(result.key, result.user);
         players.get(id).op = isOp;
-        send(ws, { t: "welcome", id, name, op: isOp, recoveryKey, seed: world.seed, edits: world.edits, players: list, spawn: last || null });
+        send(ws, { t: "welcome", id, name, op: isOp, recoveryKey, token, seed: world.seed, edits: world.edits, players: list, spawn: last || null });
         broadcast({ t: "join", id, name, skin: players.get(id).skin, armor: players.get(id).armor }, id);
         console.log(`+ ${name} (#${id}) joined, ${players.size} online`);
       } catch (error) {
@@ -500,6 +555,9 @@ wss.on("connection", (ws, req) => {
     if (!me) return;
 
     if (m.t === "pos") {
+      const now = Date.now();
+      if (now - lastPos < 40) return; // the game sends 10 a second
+      lastPos = now;
       me.x = num(m.x, -1e6, 1e6);
       me.y = num(m.y, -2000, 3000);
       me.z = num(m.z, -1e6, 1e6);
@@ -515,6 +573,12 @@ wss.on("connection", (ws, req) => {
       const y = Math.floor(num(m.y, -1000, 999));
       const z = Math.floor(num(m.z, -1e6, 1e6));
       const b = Math.floor(num(m.b, 0, 255));
+      const now = Date.now();
+      editBudget = Math.min(EDIT_BURST, editBudget + (now - editAt) * EDIT_RATE);
+      editAt = now;
+      if (editBudget < 1) return;
+      editBudget--;
+      if (me.has && (Math.abs(x - me.x) > EDIT_REACH || Math.abs(z - me.z) > EDIT_REACH)) return;
       const key = `${x},${y},${z}`;
       if (!(key in world.edits)) {
         if (editCount >= MAX_EDITS) return;
@@ -550,6 +614,7 @@ wss.on("connection", (ws, req) => {
         hashPassword(pass, salt).then((hash) => {
           target.salt = salt;
           target.hash = hash;
+          delete target.tokens;
           accountsDirty = true;
           saveAll();
           console.log(`OP ${me.name} zresetował hasło konta ${target.name}`);

@@ -4,8 +4,8 @@ import Inventory from "./components/Inventory";
 import SkinEditor from "./components/SkinEditor";
 import StartScreen from "./components/StartScreen";
 import { BootScreen } from "./components/Boot";
-import { isFresh, readSaved } from "./game/session";
-import { NetClient, serverAddress } from "./game/net";
+import { isFresh, readSaved, saveLogin } from "./game/session";
+import { NetClient, serverAddress, takeIssuedToken } from "./game/net";
 import { ChatOverlay, MultiplayerDialog, type ChatLine } from "./components/Multiplayer";
 import type { NetAuth } from "./game/net";
 import { FeedbackLayer, GameOver, HelpModal, PauseMenu } from "./components/Overlays";
@@ -356,7 +356,7 @@ export default function App() {
       onClose: none,
     });
     probe.close();
-    setAccount({ url, auth: { ...auth, mode: "login" } });
+    setAccount({ url, auth: { ...auth, mode: auth.mode === "register" ? "login" : auth.mode, remember: false } });
     setShowMulti(false);
   }, []);
 
@@ -366,7 +366,15 @@ export default function App() {
     const saved = readSaved();
     if (saved && isFresh(saved)) {
       setAutoJoin(true);
-      signIn(serverAddress(saved.url), { mode: "login", name: saved.name, password: saved.password, email: "" })
+      const auth: NetAuth = saved.token
+        ? { mode: "token", name: saved.name, password: "", token: saved.token }
+        : { mode: "login", name: saved.name, password: saved.password ?? "", email: "", remember: true };
+      signIn(serverAddress(saved.url), auth)
+        .then(() => {
+          // a login saved by an older version still holds the password: keep a token instead
+          const token = takeIssuedToken();
+          if (token) saveLogin(saved.url, saved.name, token, saved.askEvery, saved.savedAt);
+        })
         .catch((e) => {
           setGateError(e instanceof Error ? e.message : "Nie udało się zalogować.");
           setGate(true);
