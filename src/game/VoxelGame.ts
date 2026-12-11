@@ -1014,6 +1014,8 @@ export class VoxelGame {
       respawn: this.respawnPos ? [this.respawnPos.x, this.respawnPos.y, this.respawnPos.z] : null,
       chests: [...this.chests.entries()].map(([key, list]) => [key, slots(list)]),
       furnaces: [...this.furnaces.entries()].map(([key, f]) => [key, slots([f.input, f.fuel, f.output]), f.burn, f.burnMax, f.cook]),
+      fluids: [...this.fluidLevels.entries()],
+      drops: this.itemDrops.map((d) => [d.id, d.count, +d.mesh.position.x.toFixed(2), +d.mesh.position.y.toFixed(2), +d.mesh.position.z.toFixed(2), +d.baseY.toFixed(2), Math.round(d.age), d.vel ? 1 : 0]),
     };
     try {
       window.localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -1053,6 +1055,8 @@ export class VoxelGame {
       this.orient.set(key, map);
     });
     this.prepareWorld(data.seed, false);
+    // without the saved levels every flowing water/lava cell would come back as a new source and spread further
+    ((data.fluids ?? []) as [string, number][]).forEach(([key, level]) => this.fluidLevels.set(key, level));
     this.cursor = this.emptySlot();
     this.resetRunValues();
 
@@ -1087,6 +1091,14 @@ export class VoxelGame {
     this.player.fallStart = py;
     this.camera.position.set(px, py + 0.05 + EYE_HEIGHT, pz);
     this.camera.rotation.set(pitch, yaw, 0, "YXZ");
+
+    ((data.drops ?? []) as number[][]).forEach(([id, count, x, y, z, baseY, age, flying]) => {
+      const drop = this.spawnItemDrop(id, count, Math.floor(x), Math.floor(y), Math.floor(z));
+      drop.mesh.position.set(x, y, z);
+      drop.baseY = baseY;
+      drop.age = age;
+      if (flying) drop.vel = new THREE.Vector3(); // saved mid-throw: let it fall the rest of the way
+    });
 
     this.spawnMobs(true);
     this.refreshHandModel();
@@ -4703,6 +4715,9 @@ export class VoxelGame {
     const pz = this.player.pos.z;
     for (let i = this.itemDrops.length - 1; i >= 0; i--) {
       const drop = this.itemDrops[i];
+      const at = drop.mesh.position;
+      // a flying item waits until the terrain under it is loaded, or it would fall through
+      if (drop.vel && !this.getChunk(Math.floor(at.x / CHUNK_SIZE), Math.floor(at.z / CHUNK_SIZE))) continue;
       drop.age += dt;
       drop.mesh.rotation.y += dt * 2;
       if (drop.vel) {
@@ -4742,6 +4757,26 @@ export class VoxelGame {
     }
   }
 
+  /** a blown-up furnace drops what was inside it */
+  private spillFurnace(x: number, y: number, z: number) {
+    const key = `${x},${y},${z}`;
+    const furnace = this.furnaces.get(key);
+    if (!furnace) return;
+    [furnace.input, furnace.fuel, furnace.output].forEach((slot) => slot.count > 0 && this.spawnItemDrop(slot.id, slot.count, x, y, z));
+    this.furnaces.delete(key);
+  }
+
+  /** a bed is two blocks: removing one half takes the other with it */
+  private removeBedPartner(x: number, y: number, z: number, id: number) {
+    const partner = id === B.BED ? B.BED_HEAD : B.BED;
+    for (const [dx, dz] of BED_DIRS) {
+      if (this.getBlock(x + dx, y, z + dz) === partner) {
+        this.setBlock(x + dx, y, z + dz, 0);
+        break;
+      }
+    }
+  }
+
   /** a broken or blown-up chest drops everything it held */
   private spillChest(x: number, y: number, z: number) {
     const key = `${x},${y},${z}`;
@@ -4762,21 +4797,16 @@ export class VoxelGame {
       const key = `${x},${y},${z}`;
       const furnace = this.furnaces.get(key);
       if (furnace) {
-        [furnace.input, furnace.fuel, furnace.output].forEach((slot) => slot.count > 0 && this.addItem(slot.id, slot.count));
+        [furnace.input, furnace.fuel, furnace.output].forEach((slot) => {
+          if (slot.count <= 0) return;
+          const left = this.addItem(slot.id, slot.count);
+          if (left > 0) this.spawnItemDrop(slot.id, left, x, y, z);
+        });
         this.furnaces.delete(key);
       }
     }
     if (id === B.CHEST) this.spillChest(x, y, z);
-    if (id === B.BED || id === B.BED_HEAD) {
-      // the other half goes with it
-      const partner = id === B.BED ? B.BED_HEAD : B.BED;
-      for (const [dx, dz] of BED_DIRS) {
-        if (this.getBlock(x + dx, y, z + dz) === partner) {
-          this.setBlock(x + dx, y, z + dz, 0);
-          break;
-        }
-      }
-    }
+    if (id === B.BED || id === B.BED_HEAD) this.removeBedPartner(x, y, z, id);
     this.setBlock(x, y, z, 0);
     this.minedCounts[id] = (this.minedCounts[id] ?? 0) + 1;
     this.blocksMined++;
@@ -4853,6 +4883,8 @@ export class VoxelGame {
           const def = BLOCKS[id];
           if (!def || def.hardness > 20) continue;
           if (id === B.CHEST) this.spillChest(bx, by, bz);
+          if (id === B.FURNACE) this.spillFurnace(bx, by, bz);
+          if (id === B.BED || id === B.BED_HEAD) this.removeBedPartner(bx, by, bz, id);
           this.setBlock(bx, by, bz, 0);
           this.minedCounts[id] = (this.minedCounts[id] ?? 0) + 1;
           this.blocksMined++;
