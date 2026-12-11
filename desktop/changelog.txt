@@ -1,3 +1,4 @@
+Logowanie ogólne przy starcie (bez wchodzenia na serwer), Multiplayer wchodzi jednym kliknięciem, nowa muzyka testowa i nowy dźwięk uderzenia.
 Logowanie przy starcie z zapamiętywaniem (1 dzień, tydzień, nigdy lub 1–100 dni), dźwięki kliknięć w menu, muzyka w tle, nowy dźwięk uderzenia.
 Serwer budzi się podczas ekranu ładowania, bez komunikatu przy wejściu.
 Serwer: gra czeka, aż uśpiony serwer się obudzi, i sama ponawia połączenie. Nowy ekran startowy ze zdjęciami, ciekawostkami i radami.

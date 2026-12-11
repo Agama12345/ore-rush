@@ -997,10 +997,10 @@ export class SoundEngine {
   }
 
   hit(crit = false) {
-    // one clean thump with a short skin-slap on top; a critical blow adds a small bright tick
-    this.tone(crit ? 150 : 125, 0.11, { type: "sine", vol: crit ? 0.42 : 0.34, slide: 52 });
-    this.noise(0.06, crit ? 0.3 : 0.24, 1300, "bandpass", 0, 0.9);
-    if (crit) this.tone(980, 0.07, { type: "triangle", vol: 0.1, slide: 620, delay: 0.01 });
+    // recorded wood "thunk" for the body of the blow; a stone tick on a critical. Plain noise when the recordings are not ready yet.
+    const ok = this.playSample("dig_choppy", { vol: crit ? 1.9 : 1.5, rate: crit ? 0.8 : 0.92, jitter: 0.05, maxDur: 0.3 });
+    if (crit) this.playSample("dig_cracky", { vol: 1.1, rate: 1.1, delay: 0.015, maxDur: 0.2 });
+    if (!ok) this.noise(0.1, crit ? 0.4 : 0.32, 700, "lowpass");
   }
 
   /** the last blow: a deeper crunch and a short rising sparkle for the defeat */
@@ -1159,44 +1159,82 @@ export class SoundEngine {
   private musicTimer: number | null = null;
   private musicStep = 0;
 
-  private musicNote(freq: number, at: number, dur: number, vol: number, type: OscillatorType, attack = 0.6) {
+  /** a soft piano-like pluck: sine body, quiet octave partial, fast attack and a long fade */
+  private pluck(freq: number, at: number, vol: number, dur = 2.6) {
     const ctx = this.ctx;
     const bus = this.musicBus;
     if (!ctx || !bus) return;
-    const osc = ctx.createOscillator();
-    osc.type = type;
-    osc.frequency.value = freq;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, at);
-    g.gain.linearRampToValueAtTime(vol, at + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     const lp = ctx.createBiquadFilter();
     lp.type = "lowpass";
-    lp.frequency.value = 1500;
-    osc.connect(g).connect(lp).connect(bus);
-    osc.start(at);
-    osc.stop(at + dur + 0.1);
+    lp.frequency.value = 2400;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vol, at + 0.012);
+    g.gain.exponentialRampToValueAtTime(vol * 0.35, at + 0.35);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    g.connect(lp).connect(bus);
+    for (const [mult, level, type] of [[1, 1, "sine"], [2, 0.22, "sine"], [3, 0.07, "triangle"]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = freq * mult;
+      const og = ctx.createGain();
+      og.gain.value = level;
+      osc.connect(og).connect(g);
+      osc.start(at);
+      osc.stop(at + dur + 0.1);
+    }
+  }
+
+  /** a slow pad: two slightly detuned saws under a low filter */
+  private pad(freq: number, at: number, vol: number, dur: number) {
+    const ctx = this.ctx;
+    const bus = this.musicBus;
+    if (!ctx || !bus) return;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 650;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(vol, at + dur * 0.4);
+    g.gain.linearRampToValueAtTime(0.0001, at + dur);
+    g.connect(lp).connect(bus);
+    for (const detune of [-6, 6]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.value = freq;
+      osc.detune.value = detune;
+      osc.connect(g);
+      osc.start(at);
+      osc.stop(at + dur + 0.1);
+    }
   }
 
   private musicTick() {
     const ctx = this.ensure();
     if (!ctx || !this.musicBus || ctx.state !== "running") return;
     const now = ctx.currentTime + 0.05;
-    // Am - F - C - G, four ticks each
-    const roots = [220, 174.61, 130.81 * 2, 196];
-    const scale = [0, 3, 5, 7, 10]; // minor pentatonic steps
-    const chordIndex = Math.floor(this.musicStep / 4) % 4;
-    const root = roots[chordIndex];
-    if (this.musicStep % 4 === 0) {
-      this.musicNote(root / 2, now, 9, 0.07, "sine", 1.6);
-      this.musicNote(root * 1.5 / 2, now + 0.1, 9, 0.04, "sine", 1.8);
+    // C - Am - F - G, eight steps of 0.45 s each: bass, then chord tones for the pad and the tune
+    const chords = [
+      [65.41, 261.63, 329.63, 392.0, 493.88, 523.25],
+      [55.0, 220.0, 261.63, 329.63, 392.0, 440.0],
+      [43.65, 174.61, 261.63, 329.63, 349.23, 440.0],
+      [49.0, 196.0, 246.94, 293.66, 392.0, 587.33],
+    ];
+    const chord = chords[Math.floor(this.musicStep / 8) % 4];
+    const beat = this.musicStep % 8;
+    if (beat === 0) {
+      this.pluck(chord[0] * 2, now, 0.16, 4);
+      this.pad(chord[1], now, 0.03, 4.2);
+      this.pad(chord[3], now, 0.022, 4.2);
     }
-    const notes = Math.random() < 0.7 ? 1 : 0;
-    for (let i = 0; i < notes + (Math.random() < 0.2 ? 1 : 0); i++) {
-      const step = scale[Math.floor(Math.random() * scale.length)] + (Math.random() < 0.4 ? 12 : 0);
-      const f = root * Math.pow(2, step / 12);
-      this.musicNote(f, now + i * 0.9 + Math.random() * 0.4, 3.2, 0.05, "triangle", 0.05);
+    // the tune: sparse, mostly on the offbeats, stepping through the chord tones with the odd rest
+    const chance = beat % 2 === 0 ? 0.5 : 0.25;
+    if (beat !== 0 && Math.random() < chance) {
+      const tone = chord[2 + Math.floor(Math.random() * 4)];
+      this.pluck(tone * (Math.random() < 0.3 ? 2 : 1), now, 0.075 + Math.random() * 0.03, 2.8);
     }
+    // a long rest every so often, the way a calm tune breathes
+    if (this.musicStep % 32 === 31 && Math.random() < 0.5) this.musicStep += 8;
     this.musicStep++;
   }
 
@@ -1207,11 +1245,16 @@ export class SoundEngine {
     if (!this.musicBus) {
       const bus = ctx.createGain();
       const delay = ctx.createDelay(1.5);
-      delay.delayTime.value = 0.62;
+      delay.delayTime.value = 0.45 * 3 / 2;
       const fb = ctx.createGain();
-      fb.gain.value = 0.38;
+      fb.gain.value = 0.3;
       const wet = ctx.createGain();
-      wet.gain.value = 0.5;
+      wet.gain.value = 0.35;
+      if (this.reverbNode) {
+        const room = ctx.createGain();
+        room.gain.value = 0.9;
+        bus.connect(room).connect(this.reverbNode);
+      }
       bus.connect(this.master);
       bus.connect(delay);
       delay.connect(fb).connect(delay);
@@ -1220,7 +1263,7 @@ export class SoundEngine {
     }
     this.applyVolume();
     this.musicTick();
-    this.musicTimer = window.setInterval(() => this.musicTick(), 2600);
+    this.musicTimer = window.setInterval(() => this.musicTick(), 450);
   }
 
   select() {

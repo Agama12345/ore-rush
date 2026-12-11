@@ -120,8 +120,8 @@ export function MultiplayerDialog({
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="max-h-[94vh] w-full max-w-[420px] overflow-y-auto rounded-2xl border-2 border-ink/20 bg-paper p-5 text-ink shadow-2xl">
-        <h2 className="font-pixel text-lg uppercase">{gate ? "Zaloguj się do serwera" : "🌐 Multiplayer"}</h2>
-        <p className="mt-1 text-sm text-ink/70">{gate ? "Wybierz serwer i zaloguj się. Możesz też zagrać bez serwera." : "Wspólny świat. Zapisuje się razem z miejscem, w którym skończyłeś grę."}</p>
+        <h2 className="font-pixel text-lg uppercase">{gate ? "Zaloguj się" : "🌐 Multiplayer"}</h2>
+        <p className="mt-1 text-sm text-ink/70">{gate ? "Konto jest na serwerze, który wybierzesz poniżej. Zalogujesz się raz, a do wspólnego świata wejdziesz potem jednym kliknięciem w Multiplayer. Możesz też grać offline." : "Wspólny świat. Zapisuje się razem z miejscem, w którym skończyłeś grę."}</p>
         {mode === "login" || mode === "register" ? (
           <div className="mt-3 flex gap-2">
             {(["login", "register"] as const).map((m) => (
@@ -239,9 +239,9 @@ export function MultiplayerDialog({
             {busy
               ? "Łączenie…"
               : mode === "login"
-                ? "Zaloguj i graj"
+                ? gate ? "Zaloguj" : "Zaloguj i graj"
                 : mode === "register"
-                  ? "Załóż konto i graj"
+                  ? gate ? "Załóż konto" : "Załóż konto i graj"
                   : mode === "forgot" && !byMail
                     ? "Ustaw nowe hasło"
                   : step === "ask"
