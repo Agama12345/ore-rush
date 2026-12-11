@@ -16,12 +16,36 @@ export type NetHandlers = {
   onClose(reason: string): void;
 };
 
+let waitNote: ((text: string) => void) | null = null;
+/** the UI listens here for "server is waking up" style notes */
+export function setNetWait(fn: ((text: string) => void) | null) {
+  waitNote = fn;
+}
+
 export class NetClient {
   private ws: WebSocket | null = null;
   private opened = false;
 
   /** resolves after the server's welcome message, rejects with a readable reason */
-  connect(url: string, auth: NetAuth, handlers: NetHandlers): Promise<void> {
+  async connect(url: string, auth: NetAuth, handlers: NetHandlers): Promise<void> {
+    // a sleeping free host needs up to a minute to wake: keep trying instead of giving up after a few seconds
+    const started = Date.now();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        if (attempt > 0) waitNote?.("Serwer się budzi… to może potrwać do minuty.");
+        await this.connectOnce(url, auth, handlers);
+        return;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "";
+        const retry = /Nie można połączyć|nie odpowiada|wczytuje/.test(msg);
+        if (!retry || attempt >= 5 || Date.now() - started > 80000) throw e;
+        this.opened = false;
+        await new Promise((r) => window.setTimeout(r, 2500));
+      }
+    }
+  }
+
+  private connectOnce(url: string, auth: NetAuth, handlers: NetHandlers): Promise<void> {
     return new Promise((resolve, reject) => {
       let settled = false;
       let ws: WebSocket;
@@ -41,7 +65,7 @@ export class NetClient {
       const timer = window.setTimeout(() => {
         fail("Serwer nie odpowiada.");
         ws.close();
-      }, 8000);
+      }, 25000);
       ws.onopen = () => {
         this.opened = true;
         ws.send(JSON.stringify({ t: "auth", ...auth }));
@@ -139,7 +163,7 @@ export function resetCall(url: string, message: Record<string, string>): Promise
     } catch {
       return resolve({ ok: false, text: "Zły adres serwera." });
     }
-    const timer = window.setTimeout(() => finish({ ok: false, text: "Serwer nie odpowiada." }), 15000);
+    const timer = window.setTimeout(() => finish({ ok: false, text: "Serwer nie odpowiada." }), 60000);
     ws.onopen = () => ws.send(JSON.stringify(message));
     ws.onerror = () => finish({ ok: false, text: "Nie można połączyć się z serwerem." });
     ws.onclose = () => finish({ ok: false, text: "Połączenie z serwerem zostało przerwane." });
@@ -150,4 +174,48 @@ export function resetCall(url: string, message: Record<string, string>): Promise
       } catch {}
     };
   });
+}
+
+/** turns what the player typed into a WebSocket address: public host names get TLS, local ones do not */
+export function serverAddress(input: string): string {
+  let a = input.trim();
+  if (!/^wss?:\/\//i.test(a)) {
+    const host = a.split(/[:/]/)[0];
+    const local = host === "localhost" || /^[\d.]+$/.test(host) || !host.includes(".");
+    a = (local ? "ws://" : "wss://") + a;
+  }
+  if (/^ws:\/\/[^/:]*\.(onrender\.com|up\.railway\.app|fly\.dev)/i.test(a)) a = a.replace(/^ws:/i, "wss:");
+  if (a.startsWith("ws://") && !/:\d+(\/|$)/.test(a)) a += ":8080";
+  return a;
+}
+
+/** knocks on the saved server once, so a sleeping free host starts waking while the game loads */
+export function wakeServer(url: string, done: (ok: boolean) => void): () => void {
+  let over = false;
+  let ws: WebSocket | null = null;
+  const end = (ok: boolean) => {
+    if (over) return;
+    over = true;
+    window.clearTimeout(timer);
+    try {
+      ws?.close();
+    } catch {}
+    done(ok);
+  };
+  const timer = window.setTimeout(() => end(false), 70000);
+  try {
+    ws = new WebSocket(serverAddress(url));
+    ws.onopen = () => end(true);
+    ws.onerror = () => end(false);
+    ws.onclose = () => end(false);
+  } catch {
+    end(false);
+  }
+  return () => {
+    over = true;
+    window.clearTimeout(timer);
+    try {
+      ws?.close();
+    } catch {}
+  };
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { resetCall, type NetAuth } from "../game/net";
+import { resetCall, serverAddress, setNetWait, type NetAuth } from "../game/net";
 
 export type ChatLine = { id: number; name: string; text: string };
 
@@ -32,12 +32,7 @@ export function MultiplayerDialog({
   const [recKey, setRecKey] = useState("");
   const [byMail, setByMail] = useState(false);
 
-  const address = () => {
-    let a = url.trim();
-    if (!/^wss?:\/\//i.test(a)) a = "ws://" + a;
-    if (a.startsWith("ws://") && !/:\d+(\/|$)/.test(a)) a += ":8080";
-    return a;
-  };
+  const address = () => serverAddress(url);
 
   const goto = (m: typeof mode) => {
     setMode(m);
@@ -92,6 +87,7 @@ export function MultiplayerDialog({
     const addr = address();
     setBusy(true);
     setError("");
+    setNetWait((t) => setInfo(t));
     try {
       try {
         localStorage.setItem("orerush-server", url.trim());
@@ -103,7 +99,10 @@ export function MultiplayerDialog({
       } catch {}
     } catch (e) {
       setError(e instanceof Error ? e.message : "Nie udało się połączyć.");
+      setInfo("");
       setBusy(false);
+    } finally {
+      setNetWait(null);
     }
   };
 

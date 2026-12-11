@@ -1,3 +1,4 @@
+Serwer: gra czeka, aż uśpiony serwer się obudzi, i sama ponawia połączenie. Nowy ekran startowy ze zdjęciami, ciekawostkami i radami.
 Dźwięki: usunięty pogłos z głosów mobów, głośniejsze uderzenia, wieśniacy się odzywają.
 Ustawienia: grafika (zasięg, FOV, ostrość, cząsteczki, FPS), dźwięk, zmiana klawiszy i czułość myszy
 Serwer: bezpieczne wczytywanie kont po restarcie; płynniejsza mysz (mniej budowania świata na klatkę)

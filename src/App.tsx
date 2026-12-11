@@ -3,6 +3,7 @@ import Hud from "./components/Hud";
 import Inventory from "./components/Inventory";
 import SkinEditor from "./components/SkinEditor";
 import StartScreen from "./components/StartScreen";
+import { BootScreen } from "./components/Boot";
 import { ChatOverlay, MultiplayerDialog, type ChatLine } from "./components/Multiplayer";
 import type { NetAuth } from "./game/net";
 import { FeedbackLayer, GameOver, HelpModal, PauseMenu } from "./components/Overlays";
@@ -117,6 +118,8 @@ export default function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<VoxelGame | null>(null);
   const [lang, setLangState] = useState<Lang>(getLang);
+  const [engineReady, setEngineReady] = useState(false);
+  const [booting, setBooting] = useState(true);
   const [screen, setScreen] = useState<GameScreen>("menu");
   const screenRef = useRef<GameScreen>("menu");
   const [stats, setStats] = useState<PublicStats>(EMPTY_STATS);
@@ -217,6 +220,7 @@ export default function App() {
     );
     game.setSoundEnabled(!mutedRef.current);
     gameRef.current = game;
+    setEngineReady(true);
     // test hook: open the page with #debug to reach the game object from the console
     if (window.location.hash === "#debug") (window as unknown as { __oreRush?: unknown }).__oreRush = game;
     return () => {
@@ -518,6 +522,8 @@ export default function App() {
           onMultiplayer={() => setShowMulti(true)}
         />
       )}
+
+      {booting && <BootScreen lang={lang} engineReady={engineReady} onDone={() => setBooting(false)} />}
 
       {recoveryKey && (
         <div className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4">
