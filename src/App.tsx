@@ -4,8 +4,9 @@ import Inventory from "./components/Inventory";
 import SkinEditor from "./components/SkinEditor";
 import StartScreen from "./components/StartScreen";
 import { BootScreen } from "./components/Boot";
-import { isFresh, readSaved } from "./game/session";
-import { NetClient, serverAddress } from "./game/net";
+import { clearLogin, isFresh, readSaved, readServerLogin } from "./game/session";
+import { LoginGate } from "./components/LoginGate";
+import { serverAddress } from "./game/net";
 import { ChatOverlay, MultiplayerDialog, type ChatLine } from "./components/Multiplayer";
 import type { NetAuth } from "./game/net";
 import { FeedbackLayer, GameOver, HelpModal, PauseMenu } from "./components/Overlays";
@@ -122,10 +123,11 @@ export default function App() {
   const [lang, setLangState] = useState<Lang>(getLang);
   const [engineReady, setEngineReady] = useState(false);
   const [booting, setBooting] = useState(true);
-  const [gate, setGate] = useState(false);
+  const [needLogin, setNeedLogin] = useState(false);
+  const [profile, setProfile] = useState<{ name: string; password: string } | null>(null);
   const [gateError, setGateError] = useState("");
   const [autoJoin, setAutoJoin] = useState(false);
-  const [account, setAccount] = useState<{ url: string; auth: NetAuth } | null>(null);
+  const handleNameChangeRef = useRef<((v: string) => void) | null>(null);
   const [screen, setScreen] = useState<GameScreen>("menu");
   const screenRef = useRef<GameScreen>("menu");
   const [stats, setStats] = useState<PublicStats>(EMPTY_STATS);
@@ -339,59 +341,39 @@ export default function App() {
     game.setInputEnabled(true);
   }, []);
 
-  /* the general sign-in at launch: checks the account on the server and remembers it for this session, without joining a world */
-  const signIn = useCallback(async (url: string, auth: NetAuth) => {
-    const probe = new NetClient();
-    const none = () => {};
-    await probe.connect(url, auth, {
-      onWelcome: (info) => {
-        if (info.recoveryKey) setRecoveryKey(info.recoveryKey);
-      },
-      onJoin: none,
-      onArmor: none,
-      onLeave: none,
-      onPos: none,
-      onEdit: none,
-      onChat: none,
-      onClose: none,
-    });
-    probe.close();
-    setAccount({ url, auth: { ...auth, mode: "login" } });
-    setShowMulti(false);
+  /* launch order: load (and wake the saved server) -> general sign-in (local, no server) -> main menu */
+  const finishLogin = useCallback((accountName: string, accountPassword: string) => {
+    setProfile({ name: accountName, password: accountPassword });
+    handleNameChangeRef.current?.(accountName);
   }, []);
 
-  /* launch order: load (and wake the saved server) -> sign in -> the main menu; a world is joined from the Multiplayer button */
   const afterBoot = useCallback(() => {
     setBooting(false);
     const saved = readSaved();
-    if (saved && isFresh(saved)) {
-      setAutoJoin(true);
-      signIn(serverAddress(saved.url), { mode: "login", name: saved.name, password: saved.password, email: "" })
-        .catch((e) => {
-          setGateError(e instanceof Error ? e.message : "Nie udało się zalogować.");
-          setGate(true);
-          setShowMulti(true);
-        })
-        .finally(() => setAutoJoin(false));
-    } else {
-      setGate(true);
-      setShowMulti(true);
-    }
-  }, [signIn]);
+    if (saved && isFresh(saved)) finishLogin(saved.name, saved.password);
+    else setNeedLogin(true);
+  }, [finishLogin]);
 
-  /* Multiplayer button: one click when already signed in, otherwise the sign-in window */
+  const logOut = useCallback(() => {
+    clearLogin();
+    gameRef.current?.leaveServer();
+    setProfile(null);
+    setNeedLogin(true);
+  }, []);
+
+  /* Multiplayer: one click when this server was joined before, otherwise the server window */
   const openMultiplayer = useCallback(() => {
     setGateError("");
-    setGate(false);
-    if (!account) return setShowMulti(true);
+    const last = readServerLogin();
+    if (!last) return setShowMulti(true);
     setAutoJoin(true);
-    connectServer(account.url, account.auth)
+    connectServer(serverAddress(last.url), { mode: "login", name: last.name, password: last.password, email: "" })
       .catch((e) => {
         setGateError(e instanceof Error ? e.message : "Nie udało się połączyć.");
         setShowMulti(true);
       })
       .finally(() => setAutoJoin(false));
-  }, [account, connectServer]);
+  }, [connectServer]);
 
   useEffect(() => {
     if (screen === "menu") gameRef.current?.leaveServer();
@@ -447,6 +429,9 @@ export default function App() {
     nameRef.current = value;
     write(KEY_NAME, value);
   }, []);
+  useEffect(() => {
+    handleNameChangeRef.current = handleNameChange;
+  }, [handleNameChange]);
 
   const onMove = useCallback((x: number, y: number) => gameRef.current?.setMoveInput(x, y), []);
   const onVertical = useCallback((v: number) => gameRef.current?.setVerticalInput(v), []);
@@ -628,7 +613,16 @@ export default function App() {
         />
       )}
 
-      {showMulti && screen === "menu" && <MultiplayerDialog gate={gate} initialError={gateError} defaultName={name} onConnect={gate ? signIn : connectServer} onClose={() => { setShowMulti(false); setGate(false); }} />}
+      {showMulti && screen === "menu" && <MultiplayerDialog initialError={gateError} defaultName={profile?.name ?? name} defaultPassword={profile?.password ?? ""} onConnect={connectServer} onClose={() => setShowMulti(false)} />}
+
+      {needLogin && !profile && <LoginGate onDone={(n, pw) => { setNeedLogin(false); finishLogin(n, pw); }} />}
+
+      {profile && screen === "menu" && (
+        <div className="acct-chip">
+          <span>{profile.name}</span>
+          <button type="button" onClick={logOut}>{lang === "pl" ? "Wyloguj" : "Log out"}</button>
+        </div>
+      )}
 
       {autoJoin && (
         <div className="boot" role="status">

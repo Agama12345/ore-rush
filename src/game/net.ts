@@ -30,7 +30,7 @@ export class NetClient {
         return;
       } catch (e) {
         const msg = e instanceof Error ? e.message : "";
-        const retry = /Nie można połączyć|nie odpowiada|wczytuje/.test(msg);
+        const retry = /Nie można połączyć|nie odpowiada|wczytuje|już zalogowane/.test(msg);
         if (!retry || attempt >= 5 || Date.now() - started > 80000) throw e;
         this.opened = false;
         await new Promise((r) => window.setTimeout(r, 2500));

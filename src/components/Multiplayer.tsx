@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { resetCall, serverAddress, type NetAuth } from "../game/net";
-import { clearLogin, knownServers, readSaved, rememberServer, saveLogin } from "../game/session";
+import { knownServers, readServerLogin, rememberServer, saveServerLogin } from "../game/session";
 
 export type ChatLine = { id: number; name: string; text: string };
 
@@ -8,14 +8,13 @@ export function MultiplayerDialog({
   defaultName,
   onConnect,
   onClose,
-  gate = false,
   initialError = "",
+  defaultPassword = "",
 }: {
   defaultName: string;
+  defaultPassword?: string;
   onConnect: (url: string, auth: NetAuth) => Promise<void>;
   onClose: () => void;
-  /** shown at launch: the close button then means "play offline" */
-  gate?: boolean;
   initialError?: string;
 }) {
   const read = (key: string, fallback: string) => {
@@ -25,16 +24,14 @@ export function MultiplayerDialog({
       return fallback;
     }
   };
-  const [url, setUrl] = useState(() => read("orerush-server", "ws://localhost:8080"));
+  const [url, setUrl] = useState(() => readServerLogin()?.url || read("orerush-server", "ws://localhost:8080"));
   const [mode, setMode] = useState<"login" | "register" | "forgot" | "recover">(() => (read("orerush-has-account", "") ? "login" : "register"));
-  const [nick, setNick] = useState(() => read("orerush-account", defaultName || ""));
-  const [password, setPassword] = useState("");
+  const [nick, setNick] = useState(() => readServerLogin()?.name || read("orerush-account", defaultName || ""));
+  const [password, setPassword] = useState(() => readServerLogin()?.password || defaultPassword);
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError);
-  const saved = readSaved();
   const [remember, setRemember] = useState(true);
-  const [askEvery, setAskEvery] = useState(() => saved?.askEvery ?? 7);
   const [info, setInfo] = useState("");
   const [step, setStep] = useState<"ask" | "code">("ask");
   const [code, setCode] = useState("");
@@ -106,8 +103,7 @@ export function MultiplayerDialog({
         localStorage.setItem("orerush-has-account", "1");
       } catch {}
       rememberServer(url);
-      if (remember) saveLogin(url.trim(), nick.trim(), password, askEvery);
-      else clearLogin();
+      if (remember) saveServerLogin(url.trim(), nick.trim(), password);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Nie udało się połączyć.");
       setInfo("");
@@ -120,8 +116,8 @@ export function MultiplayerDialog({
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="max-h-[94vh] w-full max-w-[420px] overflow-y-auto rounded-2xl border-2 border-ink/20 bg-paper p-5 text-ink shadow-2xl">
-        <h2 className="font-pixel text-lg uppercase">{gate ? "Zaloguj się" : "🌐 Multiplayer"}</h2>
-        <p className="mt-1 text-sm text-ink/70">{gate ? "Konto jest na serwerze, który wybierzesz poniżej. Zalogujesz się raz, a do wspólnego świata wejdziesz potem jednym kliknięciem w Multiplayer. Możesz też grać offline." : "Wspólny świat. Zapisuje się razem z miejscem, w którym skończyłeś grę."}</p>
+        <h2 className="font-pixel text-lg uppercase">🌐 Multiplayer</h2>
+        <p className="mt-1 text-sm text-ink/70">"Wspólny świat. Zapisuje się razem z miejscem, w którym skończyłeś grę."</p>
         {mode === "login" || mode === "register" ? (
           <div className="mt-3 flex gap-2">
             {(["login", "register"] as const).map((m) => (
@@ -192,40 +188,10 @@ export function MultiplayerDialog({
           ))}
         </datalist>
         {(mode === "login" || mode === "register") && (
-          <div className="mt-4 rounded-lg border-2 border-ink/15 bg-white/60 px-3 py-2.5">
-            <label className="flex items-center gap-2 text-sm font-semibold">
-              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-              Zapamiętaj logowanie na tym komputerze
-            </label>
-            {remember && (
-              <>
-                <p className="mt-2 text-xs font-bold uppercase text-ink/60">Zapytaj o hasło ponownie</p>
-                <div className="mt-1 flex gap-1.5">
-                  {([[1, "Co 1 dzień"], [7, "Co tydzień"], [0, "Nigdy"]] as const).map(([v, text]) => (
-                    <button
-                      key={v}
-                      type="button"
-                      onClick={() => setAskEvery(v)}
-                      className={`flex-1 rounded-lg border-2 px-2 py-1 font-pixel text-xs ${askEvery === v ? "border-ink bg-gold" : "border-ink/20"}`}
-                    >
-                      {text}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={100}
-                  step={1}
-                  value={askEvery === 0 ? 100 : askEvery}
-                  onChange={(e) => setAskEvery(Number(e.target.value))}
-                  className={`mt-2 w-full ${askEvery === 0 ? "opacity-40" : ""}`}
-                  aria-label="Liczba dni do ponownego pytania o hasło"
-                />
-                <p className="text-xs text-ink/65">{askEvery === 0 ? "Nigdy: gra loguje Cię sama." : `Co ${askEvery} ${askEvery === 1 ? "dzień" : "dni"} (suwak: 1–100 dni).`}</p>
-              </>
-            )}
-          </div>
+          <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            Zapamiętaj serwer, żeby wchodzić jednym kliknięciem
+          </label>
         )}
         {info && <p className="mt-3 rounded-lg bg-green-100 px-3 py-2 text-sm font-semibold text-green-800">{info}</p>}
         {error && <p className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
@@ -239,9 +205,9 @@ export function MultiplayerDialog({
             {busy
               ? "Łączenie…"
               : mode === "login"
-                ? gate ? "Zaloguj" : "Zaloguj i graj"
+                ? "Zaloguj i graj"
                 : mode === "register"
-                  ? gate ? "Załóż konto" : "Załóż konto i graj"
+                  ? "Załóż konto i graj"
                   : mode === "forgot" && !byMail
                     ? "Ustaw nowe hasło"
                   : step === "ask"
@@ -249,7 +215,7 @@ export function MultiplayerDialog({
                     : "Ustaw nowe hasło"}
           </button>
           <button type="button" disabled={busy} onClick={onClose} className="rounded-xl border-2 border-ink/20 px-4 py-2.5 font-pixel text-sm uppercase">
-            {gate ? "Graj offline" : "Anuluj"}
+            Anuluj
           </button>
         </div>
         {mode === "login" && (

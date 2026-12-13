@@ -456,10 +456,15 @@ wss.on("connection", (ws, req) => {
           send(ws, { t: "error", text: "Serwer jest pełny." });
           return ws.close();
         }
-        for (const p of players.values()) {
+        // the same account signing in again replaces the old session (a dropped connection can linger for minutes)
+        for (const [pid, p] of [...players.entries()]) {
           if (p.account === result.key) {
-            send(ws, { t: "error", text: "To konto jest już zalogowane." });
-            return ws.close();
+            players.delete(pid);
+            broadcast({ t: "leave", id: pid });
+            try {
+              send(p.ws, { t: "error", text: "Zalogowano z innego miejsca." });
+              p.ws.close();
+            } catch {}
           }
         }
         id = nextId++;
