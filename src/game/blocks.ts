@@ -1452,6 +1452,8 @@ const TRANSPARENT_TILES = new Set<number>([
 type Atlas = { canvas: HTMLCanvasElement; url: string };
 let cachedAtlas: Atlas | null = null;
 const uvCache = new Map<number, [number, number, number, number]>();
+let leafBaseTiles: Map<number, ImageData> | null = null;
+let leafSeason = -1;
 
 /* where the campfire model's 32x32 texture sits in the atlas (top-left pixel) */
 export const CAMPFIRE_ATLAS = {
@@ -1514,6 +1516,39 @@ function paintAtlas(): Atlas {
 export function getAtlas(): Atlas {
   if (!cachedAtlas) cachedAtlas = paintAtlas();
   return cachedAtlas;
+}
+
+export function setLeafSeason(season: number): boolean {
+  const atlas = getAtlas();
+  if (leafSeason === season) return false;
+  const ctx = atlas.canvas.getContext("2d")!;
+  const tiles = [T.LEAVES, T.BIRCH_LEAVES, T.SPRUCE_LEAVES, T.JUNGLE_LEAVES, T.ACACIA_LEAVES];
+  if (!leafBaseTiles) {
+    leafBaseTiles = new Map(
+      tiles.map((tile) => [tile, ctx.getImageData((tile % COLS) * TS, Math.floor(tile / COLS) * TS, TS, TS)]),
+    );
+  }
+
+  const tints: [number, number, number][] = [
+    [0.82, 1.12, 0.72],
+    [1, 1, 1],
+    [1.32, 0.68, 0.34],
+    [0.78, 0.9, 1.16],
+  ];
+  const tint = tints[((season % tints.length) + tints.length) % tints.length];
+  for (const tile of tiles) {
+    const base = leafBaseTiles.get(tile)!;
+    const image = new ImageData(new Uint8ClampedArray(base.data), base.width, base.height);
+    for (let i = 0; i < image.data.length; i += 4) {
+      image.data[i] = Math.min(255, image.data[i] * tint[0]);
+      image.data[i + 1] = Math.min(255, image.data[i + 1] * tint[1]);
+      image.data[i + 2] = Math.min(255, image.data[i + 2] * tint[2]);
+    }
+    ctx.putImageData(image, (tile % COLS) * TS, Math.floor(tile / COLS) * TS);
+  }
+  atlas.url = atlas.canvas.toDataURL("image/png");
+  leafSeason = season;
+  return true;
 }
 
 export function atlasUrl(): string {

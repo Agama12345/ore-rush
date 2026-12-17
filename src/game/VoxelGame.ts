@@ -12,6 +12,7 @@ import {
   animateAtlas,
   LOG_BLOCKS,
   getAtlas,
+  setLeafSeason,
   isCross,
   isLiquid,
   isReplaceable,
@@ -45,7 +46,7 @@ import {
   toolMultiplier,
   type Recipe,
 } from "./items";
-import { createMobModel, MOB, type MobModel } from "./mobs";
+import { createMobModel, MOB, setAnimalSeason, type MobModel } from "./mobs";
 import { FarTerrain } from "./farTerrain";
 import { localName, t } from "./i18n";
 import {
@@ -120,6 +121,7 @@ export type PublicStats = {
   target: TargetInfo | null;
   biome: string;
   clock: string;
+  season: string;
   night: boolean;
   position: { x: number; y: number; z: number };
   flying: boolean;
@@ -195,7 +197,9 @@ const PLAYER_RADIUS = 0.3;
 const PLAYER_HEIGHT = 1.8;
 const EYE_HEIGHT = 1.62;
 const GRAVITY = 28;
-const DAY_LENGTH = 320;
+const DAY_LENGTH = 1200;
+const SEASON_DAYS = 3;
+const SEASON_KEYS = ["season.spring", "season.summer", "season.autumn", "season.winter"];
 const MAX_MOBS = 14;
 const MAX_HEALTH = 20;
 const MAX_TEMPERATURE = 20;
@@ -516,6 +520,8 @@ export class VoxelGame {
   private stars: THREE.Points;
   private clouds: THREE.InstancedMesh;
   private dayTime = 0.28;
+  private worldDays = 0;
+  private activeSeason = -1;
   private daylight = 1;
   private wasNight = false;
 
@@ -1008,6 +1014,7 @@ export class VoxelGame {
       hunger: this.hunger,
       temperature: this.temperature,
       dayTime: this.dayTime,
+      worldDays: this.worldDays,
       armor: this.armorItem,
       selected: this.selected,
       pos: [this.player.pos.x, this.player.pos.y, this.player.pos.z, this.player.yaw, this.player.pitch],
@@ -1062,6 +1069,7 @@ export class VoxelGame {
     this.hunger = data.hunger;
     this.temperature = data.temperature;
     this.dayTime = data.dayTime;
+    this.worldDays = data.worldDays ?? 0;
     this.armorItem = data.armor ?? 0;
     this.selected = data.selected ?? 0;
     this.respawnPos = data.respawn ? new THREE.Vector3(data.respawn[0], data.respawn[1], data.respawn[2]) : null;
@@ -1411,6 +1419,7 @@ export class VoxelGame {
         if (this.mode === "sprint") this.popup(t("bedSet"), t("bedSetSub"), "info");
         else if (hours >= 19 || hours < 5) {
           this.dayTime = 0; // 6:00, morning
+          this.worldDays++;
           this.health = MAX_HEALTH;
           this.popup(t("bedSleep"), t("bedSleepSub"), "info");
         } else {
@@ -2008,6 +2017,7 @@ export class VoxelGame {
     this.pendingExplosions = [];
     this.jumpBuffer = 0;
     this.dayTime = this.mode === "sprint" ? 0.3 : 0.24;
+    this.worldDays = 0;
     this.hunger = MAX_HUNGER;
     this.hungerTimer = 0;
     this.backpack = new Array(27).fill(0).map(() => ({ id: 0, count: 0 }));
@@ -4108,7 +4118,17 @@ export class VoxelGame {
       this.animAcc = 0;
       if (animateAtlas(++this.animTick)) this.atlasTexture.needsUpdate = true;
     }
-    if (this.screen === "playing" || this.screen === "menu") this.dayTime = (this.dayTime + dt / DAY_LENGTH) % 1;
+    if (this.screen === "playing" || this.screen === "menu") {
+      const nextDayTime = this.dayTime + dt / DAY_LENGTH;
+      this.worldDays += Math.floor(nextDayTime);
+      this.dayTime = nextDayTime % 1;
+    }
+    const season = Math.floor(this.worldDays / SEASON_DAYS) % SEASON_KEYS.length;
+    if (season !== this.activeSeason) {
+      this.activeSeason = season;
+      if (setLeafSeason(season)) this.atlasTexture.needsUpdate = true;
+      setAnimalSeason(season);
+    }
     const angle = this.dayTime * Math.PI * 2;
     const sunHeight = Math.sin(angle);
     const sunX = Math.cos(angle);
@@ -5199,6 +5219,7 @@ export class VoxelGame {
       target: def && this.target ? { id: def.id, name: displayName(def.id), score: def.score, progress: this.progress, color: hexColor(def.color) } : null,
       biome: this.currentBiome(),
       clock: this.clockLabel(),
+      season: t(SEASON_KEYS[Math.floor(this.worldDays / SEASON_DAYS) % SEASON_KEYS.length]),
       night: this.daylight < 0.45,
       position: { x: Math.round(this.player.pos.x), y: Math.round(this.player.pos.y), z: Math.round(this.player.pos.z) },
       flying: this.player.flying,
