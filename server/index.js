@@ -4,6 +4,7 @@
    The server keeps one world: its seed and every block the players changed (world.json), the accounts and where each
    player stood when they left (accounts.json). Every game client generates the same terrain from the seed and applies
    the same list of changes, so nothing else is simulated here. */
+const http = require("node:http");
 const { WebSocketServer } = require("ws");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -399,7 +400,24 @@ async function start() {
     saveAll();
     console.log("WIPE_ACCOUNTS=1: wszystkie konta usunięte (usuń tę zmienną po starcie).");
   }
-  wss = new WebSocketServer({ port: PORT, maxPayload: 64 * 1024 });
+  // a plain HTTP page next to the WebSocket: hosts like Render wake up on it, and the game can read how many are playing
+  const httpServer = http.createServer((req, res) => {
+    const body = JSON.stringify({ name: "Ore Rush", online: players.size, max: MAX_PLAYERS, accounts: Object.keys(accounts.users).length, uptime: Math.round(process.uptime()), ready: cloudReady || !cloudOn });
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
+    res.end(req.method === "HEAD" ? undefined : body);
+  });
+  wss = new WebSocketServer({ server: httpServer, maxPayload: 64 * 1024 });
+  httpServer.listen(PORT, () => wss.emit("listening"));
+  // every 25 s: ping everybody and drop those that did not answer the last ping (a closed game leaves a ghost session otherwise)
+  setInterval(() => {
+    wss.clients.forEach((client) => {
+      if (client.isAlive === false) return client.terminate();
+      client.isAlive = false;
+      try {
+        client.ping();
+      } catch {}
+    });
+  }, 25_000);
   attach();
 }
 
@@ -479,6 +497,7 @@ wss.on("connection", (ws, req) => {
         const isOp = isOpUser(result.key, result.user);
         players.get(id).op = isOp;
         send(ws, { t: "welcome", id, name, op: isOp, recoveryKey, seed: world.seed, edits: world.edits, players: list, spawn: last || null });
+        send(ws, { t: "chat", name: "", text: `Witaj, ${name}! Gra ${players.size}/${MAX_PLAYERS}. Wpisz /help, żeby zobaczyć komendy.` });
         broadcast({ t: "join", id, name, skin: players.get(id).skin, armor: players.get(id).armor }, id);
         console.log(`+ ${name} (#${id}) joined, ${players.size} online`);
       } catch (error) {
@@ -536,7 +555,24 @@ wss.on("connection", (ws, req) => {
           saveAll();
           return reply(`Twój NOWY klucz odzyskiwania: ${fresh} – zapisz go, stary już nie działa.`);
         }
-        if (cmd.toLowerCase() !== "/reset") return reply("Nieznana komenda. Dostępne: /newkey (nowy klucz odzyskiwania), /reset nazwa nowehaslo (tylko OP)");
+        const lower = cmd.toLowerCase();
+        if (lower === "/list") return reply(`Online (${players.size}/${MAX_PLAYERS}): ${[...players.values()].map((p) => p.name).join(", ")}`);
+        if (lower === "/help") return reply("Komendy: /list (kto gra), /newkey (nowy klucz odzyskiwania). OP: /kick nazwa, /say tekst, /reset nazwa nowehaslo");
+        if (lower === "/say" || lower === "/kick") {
+          if (!me.op) return reply("Tylko OP może używać tej komendy.");
+          if (lower === "/say") {
+            const line = [who, ...rest].filter(Boolean).join(" ");
+            if (line) broadcast({ t: "chat", name: "[Serwer]", text: line });
+            return;
+          }
+          const victim = [...players.entries()].find(([, p]) => p.name.toLowerCase() === String(who || "").toLowerCase());
+          if (!victim) return reply("Nie ma takiego gracza online.");
+          if (victim[1].ws === ws) return reply("Nie możesz wyrzucić samego siebie.");
+          send(victim[1].ws, { t: "error", text: "Wyrzucono z serwera przez OP." });
+          victim[1].ws.close();
+          return reply(`Wyrzucono ${victim[1].name}.`);
+        }
+        if (lower !== "/reset") return reply("Nieznana komenda. Wpisz /help.");
         if (!me.op) return reply("Tylko OP może używać tej komendy.");
         const target = accounts.users[String(who || "").toLowerCase()];
         const pass = rest.join(" ");
@@ -557,6 +593,8 @@ wss.on("connection", (ws, req) => {
     }
   });
 
+  ws.isAlive = true;
+  ws.on("pong", () => (ws.isAlive = true));
   ws.on("close", () => {
     if (!joined) return;
     const me = players.get(id);

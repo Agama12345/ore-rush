@@ -62,6 +62,7 @@ const EMPTY_STATS: PublicStats = {
   biome: "",
   clock: "06:00",
   night: false,
+  season: "",
   position: { x: 0, y: 0, z: 0 },
   flying: false,
   swimming: false,
@@ -396,6 +397,26 @@ export default function App() {
     game.setInputEnabled(true);
     game.continueRun();
   }, []);
+
+  /* Discord "playing" status (desktop app only, throttled) */
+  const presenceAt = useRef(0);
+  useEffect(() => {
+    const bridge = (window as unknown as { orerushDesktop?: { setPresence?: (i: object) => void } }).orerushDesktop;
+    if (!bridge?.setPresence) return;
+    const now = Date.now();
+    const wait = Math.max(0, 15000 - (now - presenceAt.current));
+    const id = window.setTimeout(() => {
+      presenceAt.current = Date.now();
+      const modes: Record<string, string> = { survival: "Survival", sprint: "Ore Sprint", creative: "Creative", cold: "Cold Apocalypse" };
+      const playing = screen === "playing" || screen === "paused";
+      bridge.setPresence?.(
+        playing
+          ? { details: `Gra: ${modes[stats.mode] ?? stats.mode}`, state: [stats.season, stats.biome].filter(Boolean).join(" · ") }
+          : { details: "W menu głównym", state: profile ? `Konto: ${profile.name}` : "" }
+      );
+    }, wait);
+    return () => window.clearTimeout(id);
+  }, [screen, stats.mode, stats.season, stats.biome, profile]);
 
   const restart = useCallback(() => startGame(stats.mode), [startGame, stats.mode]);
 

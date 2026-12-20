@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { sound } from "../game/audio";
-import { bindKey, changeSettings, KEY_ACTIONS, keyLabel, resetSettings, useSettings, type KeyAction } from "../game/settings";
+import { applyPreset, bindKey, changeSettings, KEY_ACTIONS, keyLabel, resetSettings, useSettings, type KeyAction } from "../game/settings";
 import type { Lang } from "../game/i18n";
 
-type Tab = "graphics" | "sound" | "keys";
+type Tab = "graphics" | "world" | "sound" | "keys";
 
 type Props = {
   lang: Lang;
@@ -52,6 +52,21 @@ function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; o
   );
 }
 
+function Choice<V extends string | number>({ label, value, options, onChange }: { label: string; value: V; options: [V, string][]; onChange: (v: V) => void }) {
+  return (
+    <div className="py-2">
+      <span className="text-[14px] font-medium">{label}</span>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {options.map(([v, name]) => (
+          <button key={String(v)} type="button" aria-pressed={value === v} onClick={() => onChange(v)} className={`min-w-[64px] flex-1 border-[3px] border-ink px-2 py-1.5 font-pixel text-[15px] font-semibold ${value === v ? "bg-gold" : "bg-paper hover:bg-paper-dim"}`}>
+            {name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function SettingsDialog({ lang, touch, renderDistance, onRenderDistance, farView, onFarView, onClose }: Props) {
   const s = useSettings();
   const [tab, setTab] = useState<Tab>("graphics");
@@ -63,7 +78,7 @@ export default function SettingsDialog({ lang, touch, renderDistance, onRenderDi
     const bridge = (window as unknown as { orerushDesktop?: Bridge }).orerushDesktop;
     bridge
       ?.getGraphics()
-      .then((g) => setMaxView(g.api === "d3d12" ? 20 : 11))
+      .then((g) => setMaxView(g.api === "d3d12" ? 16 : 11))
       .catch(() => {});
   }, []);
 
@@ -83,6 +98,7 @@ export default function SettingsDialog({ lang, touch, renderDistance, onRenderDi
 
   const tabs: { id: Tab; label: string }[] = [
     { id: "graphics", label: T("Grafika", "Graphics") },
+    { id: "world", label: T("Świat", "World") },
     { id: "sound", label: T("Dźwięk", "Sound") },
     { id: "keys", label: T("Sterowanie", "Controls") },
   ];
@@ -129,6 +145,16 @@ export default function SettingsDialog({ lang, touch, renderDistance, onRenderDi
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
             {tab === "graphics" && (
               <>
+                <Choice
+                  label={T("Szybkie ustawienie", "Quick preset")}
+                  value={"" as string}
+                  options={[
+                    ["low", T("Niskie", "Low")],
+                    ["medium", T("Średnie", "Medium")],
+                    ["high", T("Wysokie", "High")],
+                  ]}
+                  onChange={(v) => applyPreset(v as "low" | "medium" | "high")}
+                />
                 <Slider label={T("Zasięg widzenia (chunki)", "Render distance (chunks)")} value={renderDistance} min={3} max={touch ? 7 : maxView} step={1} show={String(renderDistance)} onChange={onRenderDistance} />
                 <Slider label={T("Daleki widok (bloki)", "Far view (blocks)")} value={farView} min={0} max={1000} step={50} show={String(farView)} onChange={onFarView} />
                 <Slider label={T("Pole widzenia", "Field of view")} value={s.fov} min={60} max={110} step={1} show={`${s.fov}°`} onChange={(v) => changeSettings({ fov: v })} />
@@ -149,7 +175,32 @@ export default function SettingsDialog({ lang, touch, renderDistance, onRenderDi
                     ))}
                   </div>
                 </div>
+                <Slider label={T("Jasność", "Brightness")} value={s.brightness} min={0.8} max={1.4} step={0.05} show={pct(s.brightness)} onChange={(v) => changeSettings({ brightness: v })} />
+                <Choice label={T("Limit klatek", "Frame rate limit")} value={s.fpsLimit} options={[[0, T("Brak", "None")], [30, "30"], [60, "60"], [120, "120"]]} onChange={(v) => changeSettings({ fpsLimit: v })} />
+                <Choice label={T("Celownik", "Crosshair")} value={s.crosshair} options={[["plus", "+"], ["dot", "•"], ["off", T("Brak", "None")]]} onChange={(v) => changeSettings({ crosshair: v })} />
+                <Toggle label={T("Chmury", "Clouds")} on={s.clouds} onChange={(v) => changeSettings({ clouds: v })} />
+                <Toggle label={T("Pokaż rękę i trzymany przedmiot", "Show hand and held item")} on={s.showHand} onChange={(v) => changeSettings({ showHand: v })} />
                 <Toggle label={T("Pokaż licznik FPS", "Show FPS counter")} on={s.showFps} onChange={(v) => changeSettings({ showFps: v })} />
+              </>
+            )}
+
+            {tab === "world" && (
+              <>
+                <Choice
+                  label={T("Pora roku", "Season")}
+                  value={s.season}
+                  options={[
+                    ["auto", T("Zmienia się", "Cycles")],
+                    ["spring", T("Wiosna", "Spring")],
+                    ["summer", T("Lato", "Summer")],
+                    ["autumn", T("Jesień", "Autumn")],
+                    ["winter", T("Zima", "Winter")],
+                  ]}
+                  onChange={(v) => changeSettings({ season: v })}
+                />
+                <Slider label={T("Długość pory roku (dni w grze)", "Season length (game days)")} value={s.seasonDays} min={2} max={20} step={1} show={String(s.seasonDays)} onChange={(v) => changeSettings({ seasonDays: v })} />
+                <Toggle label={T("Śnieg i deszcz", "Snow and rain")} hint={T("Śnieg zimą, deszcz wiosną.", "Snow in winter, rain in spring.")} on={s.weather} onChange={(v) => changeSettings({ weather: v })} />
+                <p className="mt-2 text-[12px] text-ink/60">{T("Tryb Cold Apocalypse zawsze ma zimę.", "Cold Apocalypse is always winter.")}</p>
               </>
             )}
 
@@ -157,6 +208,7 @@ export default function SettingsDialog({ lang, touch, renderDistance, onRenderDi
               <>
                 <Slider label={T("Głośność ogólna", "Master volume")} value={s.volume} min={0} max={1} step={0.05} show={pct(s.volume)} onChange={(v) => changeSettings({ volume: v })} onDone={() => sound.ui()} />
                 <Slider label={T("Wiatr i odgłosy natury", "Wind and ambience")} value={s.ambient} min={0} max={1} step={0.05} show={pct(s.ambient)} onChange={(v) => changeSettings({ ambient: v })} />
+                <Toggle label={T("Dźwięki kliknięć w menu", "Menu click sounds")} on={s.uiSounds} onChange={(v) => changeSettings({ uiSounds: v })} />
                 <Slider label={T("Muzyka w tle", "Background music")} value={s.music} min={0} max={1} step={0.05} show={pct(s.music)} onChange={(v) => { changeSettings({ music: v }); sound.applyVolume(); }} />
               </>
             )}
@@ -164,6 +216,7 @@ export default function SettingsDialog({ lang, touch, renderDistance, onRenderDi
             {tab === "keys" && (
               <>
                 <Slider label={T("Czułość myszy", "Mouse sensitivity")} value={s.sensitivity} min={0.3} max={2.5} step={0.05} show={`${s.sensitivity.toFixed(2)}×`} onChange={(v) => changeSettings({ sensitivity: v })} />
+                <Toggle label={T("Odwróć oś Y myszy", "Invert mouse Y")} on={s.invertY} onChange={(v) => changeSettings({ invertY: v })} />
                 <div className="mt-2 border-t-2 border-ink/20 pt-2">
                   {KEY_ACTIONS.map((a) => (
                     <div key={a} className="flex items-center justify-between gap-3 py-1">

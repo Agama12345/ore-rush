@@ -1113,6 +1113,44 @@ export class SoundEngine {
     this.tone(52, 1.1, { type: "sine", vol: 0.55, slide: 24 });
   }
 
+  /** the strike of flint on steel: two sharp ticks and the soft whoosh of the flame catching */
+  flint() {
+    this.noise(0.03, 0.34, 4200, "bandpass", 0, 2);
+    this.noise(0.025, 0.3, 5200, "bandpass", 0.07, 2);
+    this.noise(0.3, 0.16, 900, "lowpass", 0.12);
+  }
+
+  /** crackling of a fire; louder the closer it is (0..1) */
+  fireCrackle(near: number) {
+    if (!this.throttle("fire", 0.22)) return;
+    const n = 1 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) this.noise(0.02 + Math.random() * 0.03, (0.05 + Math.random() * 0.08) * near, 1800 + Math.random() * 2500, "bandpass", i * 0.05 + Math.random() * 0.06, 1.4);
+    this.noise(0.4, 0.035 * near, 500, "lowpass");
+  }
+
+  /** a few quick glides high in the treble: a small bird somewhere in the trees */
+  birdChirp() {
+    if (!this.throttle("bird", 1.5)) return;
+    const base = 2600 + Math.random() * 1800;
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      const f = base * (1 + (Math.random() - 0.5) * 0.25);
+      this.tone(f, 0.09, { type: "sine", vol: 0.028 * settings.ambient, slide: f * (Math.random() < 0.5 ? 1.35 : 0.75), delay: i * 0.13 });
+    }
+  }
+
+  /** a cricket at night: a short run of tiny pulses */
+  cricket() {
+    if (!this.throttle("cricket", 1.2)) return;
+    const f = 4300 + Math.random() * 500;
+    for (let i = 0; i < 4; i++) this.tone(f, 0.03, { type: "sine", vol: 0.018 * settings.ambient, delay: i * 0.055 });
+  }
+
+  /** one soft patter of rain */
+  rainTick() {
+    this.noise(0.04, 0.03 * settings.ambient, 6000 + Math.random() * 2500, "highpass", Math.random() * 0.05);
+  }
+
   sizzle() {
     if (!this.throttle("sizzle", 0.25)) return;
     this.noise(0.8, 0.24, 4500, "highpass", 0, 0.6);
@@ -1141,14 +1179,14 @@ export class SoundEngine {
 
   /** a short wooden tick for every menu button */
   uiClick() {
-    if (!this.throttle("ui_click", 0.05)) return;
+    if (!settings.uiSounds || !this.throttle("ui_click", 0.05)) return;
     this.tone(540, 0.045, { type: "triangle", vol: 0.1, slide: 340 });
     this.noise(0.025, 0.05, 2400, "bandpass", 0, 1.2);
   }
 
   /** a softer, lower tick for closing and going back */
   back() {
-    if (!this.throttle("ui_click", 0.05)) return;
+    if (!settings.uiSounds || !this.throttle("ui_click", 0.05)) return;
     this.tone(380, 0.05, { type: "triangle", vol: 0.09, slide: 230 });
   }
 

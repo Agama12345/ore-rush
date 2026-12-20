@@ -29,6 +29,8 @@
     "files": [
       "main.js",
       "preload.js",
+      "discord.js",
+      "discord.json",
       "launcher.html",
       "changelog.txt",
       "game/**/*"

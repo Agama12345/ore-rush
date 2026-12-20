@@ -33,6 +33,13 @@ OP-em jest **pierwsze konto założone na świeżym serwerze** (plus nazwy z zmi
 ## Zgubiony klucz
 Zalogowany gracz pisze na czacie `/newkey` i dostaje nowy klucz (stary przestaje działać). Gracz, który nie ma ani hasła, ani klucza, pisze do właściciela (zmienna `OWNER_CONTACT`, np. nick na Discordzie, pokazuje się w komunikacie błędu), a OP robi `/reset nazwa nowehaslo`.
 
+## Komendy na czacie i strona stanu
+
+- Dla wszystkich: `/list` (kto gra), `/help`, `/newkey`.
+- Dla OP: `/say tekst` (ogłoszenie dla wszystkich), `/kick nazwa`, `/reset nazwa nowehaslo`.
+- Zwykłe wejście przeglądarką pod adres serwera (http/https) pokazuje stan: ilu graczy, ile kont, czy konta są wczytane. Taki adres budzi też uśpiony serwer na Renderze.
+- Serwer co 25 s sprawdza, czy gracze jeszcze żyją, i usuwa „duchy” po zamkniętej grze, więc to samo konto wejdzie od razu. Nowe logowanie na to samo konto przejmuje starą sesję.
+
 ## Klucz odzyskiwania (bez e-maila)
 Przy założeniu konta gracz dostaje klucz `XXXX-XXXX-XXXX` (pokazuje się raz – trzeba go zapisać). Gdy zapomni hasła: Multiplayer -> **Zapomniałem hasła** -> nazwa konta + klucz + nowe hasło. Po resecie dostaje nowy klucz. Starsze konta dostają klucz przy najbliższym logowaniu.
 Usuwanie kont: `delete <nazwa>` albo `deleteall`. Na Renderze (bez konsoli) ustaw zmienną `WIPE_ACCOUNTS=1`, poczekaj na start i usuń ją.

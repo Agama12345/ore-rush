@@ -179,13 +179,14 @@ function setupLauncherUpdate(win) {
    top of ANGLE. The mode is chosen in a small launcher window before the game starts, because ANGLE reads it when the
    GPU process starts; the game is then relaunched with it:
      d3d11  - DirectX 11, the standard mode: the whole loaded world is drawn
-     d3d12  - DirectX 12 (D3D11-on-12), no limits: uncapped FPS, longer view distance
+     d3d12  - "DirectX 12": no frame limit, longer view distance (up to 16 chunks), vsync stays on
      sodium - Sodium style: only what the player can see is drawn (the game reads the mode and turns culling on).
               It draws on DirectX 11: ANGLE's Vulkan backend gives a white screen in Chromium's WebGL on Windows.
    If a non-default mode never shows a picture (or the GPU process crashes) the game falls back to DirectX 11. ---- */
 const GFX_FILE = path.join(app.getPath("userData"), "graphics.json");
 const GFX_DEFAULT = { api: "d3d11", skipLauncher: false, pending: false, fellBack: false };
-const ANGLE_BACKEND = { d3d11: "d3d11", d3d12: "d3d11on12", sodium: "d3d11" };
+// D3D11-on-12 is a translation layer and was the reason this mode ran badly: all modes draw on native DirectX 11 now
+const ANGLE_BACKEND = { d3d11: "d3d11", d3d12: "d3d11", sodium: "d3d11" };
 const GAME_FLAG = "--orerush-game";
 
 function readGfx() {
@@ -216,7 +217,6 @@ if (gamePhase) {
   app.commandLine.appendSwitch("enable-gpu-rasterization");
   if (gfx.api === "d3d12") {
     app.commandLine.appendSwitch("disable-frame-rate-limit");
-    app.commandLine.appendSwitch("disable-gpu-vsync");
   }
 } else {
   app.disableHardwareAcceleration(); // the launcher is plain HTML, it does not need the GPU
@@ -237,6 +237,13 @@ ipcMain.handle("graphics:ready", () => {
   pictureShown = true;
   writeGfx({ ...readGfx(), api: activeGfx.api, pending: false, fellBack: activeGfx.fellBack });
 });
+const discord = require("./discord");
+ipcMain.on("presence:set", (_event, info) => {
+  try {
+    discord.setPresence(info || {});
+  } catch {}
+});
+app.on("before-quit", () => discord.stop());
 ipcMain.handle("graphics:get", () => ({ api: activeGfx.api, fellBack: activeGfx.fellBack }));
 ipcMain.handle("graphics:openLauncher", () => {
   writeGfx({ ...readGfx(), skipLauncher: false, pending: false });

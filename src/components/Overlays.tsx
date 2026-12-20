@@ -180,7 +180,7 @@ export function PauseMenu({
           <input
             type="range"
             min={3}
-            max={gfx.api === "d3d12" ? 20 : 11}
+            max={gfx.api === "d3d12" ? 16 : 11}
             value={renderDistance}
             onChange={(e) => onRenderDistance(Number(e.target.value))}
             aria-label={t("renderDistance")}

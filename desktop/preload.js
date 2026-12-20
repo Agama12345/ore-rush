@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("orerushDesktop", {
   getGraphics: () => ipcRenderer.invoke("graphics:get"),
   openLauncher: () => ipcRenderer.invoke("graphics:openLauncher"),
   ready: () => ipcRenderer.invoke("graphics:ready"),
+  setPresence: (info) => ipcRenderer.send("presence:set", info),
 });
 
 // the launcher page

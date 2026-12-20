@@ -286,6 +286,7 @@ export type Drop = { id: number; min: number; max: number; chance?: number };
 const D = (id: number, min = 1, max = min, chance = 1): Drop => ({ id, min, max, chance });
 
 export const BLOCK_DROPS: Record<number, Drop[]> = {
+  [B.FIRE]: [],
   [B.GRASS]: [D(B.DIRT)],
   [B.SNOW_GRASS]: [D(B.DIRT)],
   [B.PODZOL]: [D(B.DIRT)],

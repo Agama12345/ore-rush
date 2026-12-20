@@ -95,6 +95,7 @@ export default function Hud({
         <span className="hud-chip">
           {stats.night ? "🌙" : "☀"} {stats.clock}
         </span>
+        {stats.season && <span className="hud-chip">{stats.season}</span>}
         {cfg.showFps && <span className="hud-chip hidden sm:inline-flex">{stats.fps} FPS</span>}
         {stats.gpu && (
           <span className="hud-chip hidden sm:inline-flex">
@@ -183,9 +184,13 @@ export default function Hud({
 
       {/* crosshair + target */}
       <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center">
-        <div className={cx("crosshair", target && "crosshair-active")} style={target ? { color: target.color } : undefined}>
-          <span className="ch-line ch-h" />
-          <span className="ch-line ch-v" />
+        <div className={cx("crosshair", target && "crosshair-active")} style={{ ...(target ? { color: target.color } : {}), ...(cfg.crosshair === "off" ? { visibility: "hidden" as const } : {}) }}>
+          {cfg.crosshair === "plus" && (
+            <>
+              <span className="ch-line ch-h" />
+              <span className="ch-line ch-v" />
+            </>
+          )}
           <span className="ch-dot" />
         </div>
         {target && (

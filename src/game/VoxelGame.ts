@@ -20,7 +20,10 @@ import {
   materialOf,
   tileUV,
   type ToolKind,
+  T,
+  applySeasonToAtlas,
 } from "./blocks";
+import { SEASON_NAME, SEASON_TINT, seasonForDay, type Season } from "./seasons";
 import { CAMPFIRE_ELEMENTS } from "./campfire";
 import {
   COLD_HOTBAR,
@@ -47,7 +50,7 @@ import {
 } from "./items";
 import { createMobModel, MOB, type MobModel } from "./mobs";
 import { FarTerrain } from "./farTerrain";
-import { localName, t } from "./i18n";
+import { getLang, localName, t } from "./i18n";
 import {
   BIOME_NAMES,
   Biome,
@@ -121,6 +124,7 @@ export type PublicStats = {
   biome: string;
   clock: string;
   night: boolean;
+  season: string;
   position: { x: number; y: number; z: number };
   flying: boolean;
   swimming: boolean;
@@ -311,6 +315,9 @@ type ChunkSection = {
 };
 
 /** the section used for empty sky: everything is connected, nothing to draw */
+const FIRE_NEIGHBOURS: [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+const FLAMMABLE = new Set<number>(Object.values(BLOCKS).filter((d) => /log|leaves|planks|wool|hay|bookshelf|bed|crafting/i.test(d.name) && d.id !== B.CAMPFIRE).map((d) => d.id));
+
 const OPEN_SECTION: ChunkSection = { meshes: [], conn: new Uint8Array([63, 63, 63, 63, 63, 63]), stamp: 0 };
 
 /** flood fills the open cells of a 16x16x16 section and records which of its six faces see each other */
@@ -506,6 +513,23 @@ export class VoxelGame {
   private fluidLevels = new Map<string, number>();
   private fluidQueue = new Set<string>();
   private fluidTimer = 0;
+  private dayCount = 0;
+  private season: Season = "summer";
+  private seasonTimer = 0;
+  private seasonColor = new THREE.Color(1, 1, 1);
+  private precip!: THREE.Points;
+  private precipKind: "none" | "snow" | "rain" = "none";
+  private precipSheltered = false;
+  private precipCheck = 0;
+  private rainOn = false;
+  private rainTimer = 60;
+  private lastFrameAt = 0;
+  private natureTimer = 3;
+  private rainTickTimer = 0;
+  private campTimer = 0;
+  private fires = new Map<string, { x: number; y: number; z: number; life: number }>();
+  private fireTimer = 0;
+  private fireHurt = 0;
   private fluidTick = 0;
 
   /* sky */
@@ -737,6 +761,8 @@ export class VoxelGame {
     this.scene.add(this.stars);
     this.clouds = this.createClouds();
     this.scene.add(this.clouds);
+    this.precip = this.createPrecip();
+    this.scene.add(this.precip);
 
     this.particleMesh = this.createParticleMesh();
     this.scene.add(this.particleMesh);
@@ -1008,6 +1034,7 @@ export class VoxelGame {
       hunger: this.hunger,
       temperature: this.temperature,
       dayTime: this.dayTime,
+      dayCount: this.dayCount,
       armor: this.armorItem,
       selected: this.selected,
       pos: [this.player.pos.x, this.player.pos.y, this.player.pos.z, this.player.yaw, this.player.pitch],
@@ -1062,6 +1089,7 @@ export class VoxelGame {
     this.hunger = data.hunger;
     this.temperature = data.temperature;
     this.dayTime = data.dayTime;
+    this.dayCount = data.dayCount ?? 0;
     this.armorItem = data.armor ?? 0;
     this.selected = data.selected ?? 0;
     this.respawnPos = data.respawn ? new THREE.Vector3(data.respawn[0], data.respawn[1], data.respawn[2]) : null;
@@ -1521,11 +1549,11 @@ export class VoxelGame {
         const x = this.target.x + this.target.nx;
         const y = this.target.y + this.target.ny;
         const z = this.target.z + this.target.nz;
-        if (this.getBlock(x, y, z) === 0) {
-          this.setBlock(x, y, z, B.TORCH);
-          this.sfx.place("fire");
+        if (this.getBlock(x, y, z) === 0 || BLOCKS[this.getBlock(x, y, z)]?.replaceable) {
+          this.setBlock(x, y, z, B.FIRE);
+          this.sfx.flint();
           this.triggerSwing();
-          this.spawnBurst(x + 0.5, y + 0.5, z + 0.5, 0xffa000, 6, 1.2);
+          this.spawnBurst(x + 0.5, y + 0.4, z + 0.5, 0xffa000, 8, 1.4);
           return;
         }
       }
@@ -1806,7 +1834,7 @@ export class VoxelGame {
 
   private setBlock(x: number, y: number, z: number, id: number) {
     this.setBlockRaw(x, y, z, id);
-    if (this.net && this.netMute === 0) this.net.sendEdit(x, y, z, id);
+    if (this.net && this.netMute === 0 && id !== B.FIRE) this.net.sendEdit(x, y, z, id);
   }
 
   /** stores a change for a chunk that is not loaded yet; createChunk applies it when the chunk is generated */
@@ -1867,7 +1895,9 @@ export class VoxelGame {
     const chunkKey = this.key(cx, cz);
     let chunkEdits = this.edits.get(chunkKey);
     if (!chunkEdits) this.edits.set(chunkKey, (chunkEdits = new Map()));
-    chunkEdits.set(blockIndex(lx, y, lz), id);
+    chunkEdits.set(blockIndex(lx, y, lz), id === B.FIRE ? 0 : id); // flames are never saved: a saved world has no fire
+    if (id === B.FIRE) this.fires.set(`${x},${y},${z}`, { x, y, z, life: 6 + Math.random() * 6 });
+    else if (this.fires.size) this.fires.delete(`${x},${y},${z}`);
     this.orient.get(chunkKey)?.delete(blockIndex(lx, y, lz));
 
     const colIdx = lx + lz * CHUNK_SIZE;
@@ -2008,6 +2038,7 @@ export class VoxelGame {
     this.pendingExplosions = [];
     this.jumpBuffer = 0;
     this.dayTime = this.mode === "sprint" ? 0.3 : 0.24;
+    this.dayCount = 0;
     this.hunger = MAX_HUNGER;
     this.hungerTimer = 0;
     this.backpack = new Array(27).fill(0).map(() => ({ id: 0, count: 0 }));
@@ -2669,6 +2700,28 @@ export class VoxelGame {
                 target.count += 4;
               }
             }
+            // the live flame above the logs: the animated fire tile on two crossed quads
+            {
+              const rect = tileUV(T.FIRE);
+              const fx = originX + lx;
+              const fz = originZ + lz;
+              for (const [[ax, az], [bx2, bz2]] of [[[0.25, 0.25], [0.75, 0.75]], [[0.25, 0.75], [0.75, 0.25]]] as [number, number][][]) {
+                const base = target.count;
+                const quad: [number, number, number][] = [
+                  [ax, 0.18, az],
+                  [bx2, 0.18, bz2],
+                  [bx2, 0.8, bz2],
+                  [ax, 0.8, az],
+                ];
+                quad.forEach((c, i) => {
+                  target.pos.push(fx + c[0], y + c[1], fz + c[2]);
+                  target.uv.push(i === 0 || i === 3 ? rect[0] : rect[2], i < 2 ? rect[1] : rect[3]);
+                  target.col.push(1.3, 1.3, 1.3);
+                });
+                target.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+                target.count += 4;
+              }
+            }
             continue;
           }
 
@@ -3063,6 +3116,53 @@ export class VoxelGame {
     }
   }
 
+  /** flames burn out, spread to wood, leaves and wool next to them, hurt whoever stands in them and die in water */
+  private updateFires(dt: number) {
+    if (!this.fires.size) return;
+    this.fireTimer += dt;
+    this.fireHurt -= dt;
+    const px = Math.floor(this.player.pos.x);
+    const py = Math.floor(this.player.pos.y);
+    const pz = Math.floor(this.player.pos.z);
+    if (this.fireTimer < 0.5) {
+      if (this.fireHurt <= 0 && (this.fires.has(`${px},${py},${pz}`) || this.fires.has(`${px},${py + 1},${pz}`))) {
+        this.fireHurt = 0.6;
+        this.damagePlayer(1, "fire");
+      }
+      return;
+    }
+    this.fireTimer = 0;
+    let near = 0;
+    for (const [key, f] of [...this.fires]) {
+      if (!this.getChunk(Math.floor(f.x / CHUNK_SIZE), Math.floor(f.z / CHUNK_SIZE))) continue;
+      if (this.getBlock(f.x, f.y, f.z) !== B.FIRE) {
+        this.fires.delete(key);
+        continue;
+      }
+      let fuel = false;
+      let wet = false;
+      for (const [dx, dy, dz] of FIRE_NEIGHBOURS) {
+        const nid = this.getBlock(f.x + dx, f.y + dy, f.z + dz);
+        if (nid === B.WATER) wet = true;
+        else if (FLAMMABLE.has(nid)) {
+          fuel = true;
+          if (Math.random() < 0.1) this.setBlock(f.x + dx, f.y + dy, f.z + dz, B.FIRE);
+        }
+      }
+      f.life -= fuel ? 0.12 : 0.5;
+      if (wet || f.life <= 0) {
+        this.setBlock(f.x, f.y, f.z, 0);
+        this.fires.delete(key);
+        if (wet) this.sfx.sizzle();
+        continue;
+      }
+      if (Math.random() < 0.25) this.spawnBurst(f.x + 0.5, f.y + 0.7, f.z + 0.5, 0x555555, 1, 0.6);
+      const d = Math.hypot(f.x - px, f.y - py, f.z - pz);
+      if (d < 9) near = Math.max(near, 1 - d / 9);
+    }
+    if (near > 0 && Math.random() < 0.7) this.sfx.fireCrackle(near);
+  }
+
   private updateFluids(dt: number) {
     this.fluidTimer += dt;
     if (this.fluidTimer < 0.12) return;
@@ -3161,6 +3261,122 @@ export class VoxelGame {
   /* ------------------------------------------------------------------ */
   /*  Decorative scene pieces                                           */
   /* ------------------------------------------------------------------ */
+  /** birds by day, crickets at night, the patter of rain and the crackle of a campfire close by */
+  private updateNature(dt: number) {
+    if (this.screen !== "playing") return;
+    const outdoors = !this.precipSheltered;
+    this.natureTimer -= dt;
+    if (outdoors && this.natureTimer <= 0) {
+      this.natureTimer = 3 + Math.random() * 6;
+      const day = this.daylight > 0.6;
+      const raining = this.precip.visible && this.precipKind === "rain";
+      if (day && !raining && (this.season === "spring" || this.season === "summer")) this.sfx.birdChirp();
+      else if (!day && this.season !== "winter") this.sfx.cricket();
+    }
+    if (this.precip.visible && this.precipKind === "rain") {
+      this.rainTickTimer -= dt;
+      if (this.rainTickTimer <= 0) {
+        this.rainTickTimer = 0.07;
+        this.sfx.rainTick();
+      }
+    }
+    this.campTimer -= dt;
+    if (this.campTimer <= 0) {
+      this.campTimer = 1.3;
+      const px = Math.floor(this.player.pos.x);
+      const py = Math.floor(this.player.pos.y);
+      const pz = Math.floor(this.player.pos.z);
+      let best = 99;
+      for (let dy = -2; dy <= 3; dy++)
+        for (let dz = -7; dz <= 7; dz++)
+          for (let dx = -7; dx <= 7; dx++) if (this.getBlock(px + dx, py + dy, pz + dz) === B.CAMPFIRE) best = Math.min(best, Math.hypot(dx, dy, dz));
+      if (best < 8) this.sfx.fireCrackle(1 - best / 8);
+    }
+  }
+
+  private createPrecip() {
+    const count = 360;
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 30;
+      pos[i * 3 + 1] = Math.random() * 18 - 3;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 30;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const points = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.11, transparent: true, opacity: 0.9, depthWrite: false }));
+    points.frustumCulled = false;
+    points.visible = false;
+    return points;
+  }
+
+  /** the season follows the day counter (or the one picked in the settings); a cold world is always winter */
+  private currentSeason(): Season {
+    if (this.mode === "cold") return "winter";
+    if (settings.season !== "auto") return settings.season;
+    return seasonForDay(this.dayCount, settings.seasonDays);
+  }
+
+  private updateSeason(dt: number) {
+    this.seasonTimer -= dt;
+    if (this.seasonTimer <= 0) {
+      this.seasonTimer = 1;
+      const next = this.currentSeason();
+      if (next !== this.season) {
+        this.season = next;
+        if (applySeasonToAtlas(next)) this.atlasTexture.needsUpdate = true;
+        this.emitStats(true);
+      } else if (applySeasonToAtlas(next)) this.atlasTexture.needsUpdate = true; // first frame after the atlas exists
+      // rain comes and goes in spring
+      this.rainTimer -= 1;
+      if (this.rainTimer <= 0) {
+        this.rainOn = !this.rainOn;
+        this.rainTimer = this.rainOn ? 40 + Math.random() * 60 : 70 + Math.random() * 120;
+      }
+    }
+    const target = SEASON_TINT[this.season];
+    this.seasonColor.r += (target[0] - this.seasonColor.r) * Math.min(1, dt * 0.6);
+    this.seasonColor.g += (target[1] - this.seasonColor.g) * Math.min(1, dt * 0.6);
+    this.seasonColor.b += (target[2] - this.seasonColor.b) * Math.min(1, dt * 0.6);
+
+    // falling snow or rain around the player
+    const kind: "none" | "snow" | "rain" = !settings.weather || this.screen !== "playing" ? "none" : this.season === "winter" ? "snow" : this.season === "spring" && this.rainOn ? "rain" : "none";
+    this.precipCheck -= dt;
+    if (this.precipCheck <= 0) {
+      this.precipCheck = 0.5;
+      const px = Math.floor(this.player.pos.x);
+      const py = Math.floor(this.player.pos.y + 1);
+      const pz = Math.floor(this.player.pos.z);
+      let roof = false;
+      for (let k = 1; k < 14 && !roof; k++) roof = isSolid(this.getBlock(px, py + k, pz));
+      this.precipSheltered = roof || py < 0;
+    }
+    const show = kind !== "none" && !this.precipSheltered;
+    this.precip.visible = show;
+    if (!show) return;
+    if (kind !== this.precipKind) {
+      this.precipKind = kind;
+      const m = this.precip.material as THREE.PointsMaterial;
+      m.color.set(kind === "snow" ? 0xffffff : 0x9ab8ff);
+      m.size = kind === "snow" ? 0.12 : 0.07;
+      m.opacity = kind === "snow" ? 0.9 : 0.6;
+    }
+    this.precip.position.copy(this.camera.position);
+    const arr = (this.precip.geometry.getAttribute("position") as THREE.BufferAttribute);
+    const a = arr.array as Float32Array;
+    const fall = kind === "snow" ? 1.7 : 13;
+    for (let i = 0; i < a.length; i += 3) {
+      a[i + 1] -= fall * dt;
+      if (kind === "snow") a[i] += Math.sin(this.elapsed * 1.3 + i) * 0.35 * dt;
+      if (a[i + 1] < -4) {
+        a[i + 1] += 18;
+        a[i] = (Math.random() - 0.5) * 30;
+        a[i + 2] = (Math.random() - 0.5) * 30;
+      }
+    }
+    arr.needsUpdate = true;
+  }
+
   private createStars() {
     const positions: number[] = [];
     for (let i = 0; i < 420; i++) {
@@ -3443,7 +3659,7 @@ export class VoxelGame {
 
   private updateHand(dt: number) {
     const visible = this.screen === "playing";
-    this.handRig.visible = visible;
+    this.handRig.visible = visible && settings.showHand;
     if (!visible) return;
 
     if (this.swingActive) {
@@ -4108,7 +4324,12 @@ export class VoxelGame {
       this.animAcc = 0;
       if (animateAtlas(++this.animTick)) this.atlasTexture.needsUpdate = true;
     }
-    if (this.screen === "playing" || this.screen === "menu") this.dayTime = (this.dayTime + dt / DAY_LENGTH) % 1;
+    if (this.screen === "playing" || this.screen === "menu") {
+      const before = this.dayTime;
+      this.dayTime = (this.dayTime + dt / DAY_LENGTH) % 1;
+      if (this.dayTime < before) this.dayCount++;
+    }
+    this.updateSeason(dt);
     const angle = this.dayTime * Math.PI * 2;
     const sunHeight = Math.sin(angle);
     const sunX = Math.cos(angle);
@@ -4145,11 +4366,12 @@ export class VoxelGame {
     fogObj.near = lerp(baseNear, 22, under);
     this.sun.visible = this.moon.visible = under < 0.95;
     this.stars.visible = under < 0.95;
-    this.clouds.visible = under < 0.95;
+    this.clouds.visible = under < 0.95 && settings.clouds;
     this.renderer.setClearColor(fogColor, 1);
 
     const tint = new THREE.Color(0.42, 0.48, 0.72).lerp(new THREE.Color(1, 1, 1), this.daylight);
     if (horizonFactor > 0.2 && sunHeight > -0.2) tint.lerp(new THREE.Color(1, 0.82, 0.68), horizonFactor * 0.35);
+    tint.multiply(this.seasonColor).multiplyScalar(settings.brightness);
     this.lightTint.copy(tint);
     this.opaqueMaterial.color.copy(tint);
     this.far.setTint(tint);
@@ -5071,7 +5293,7 @@ export class VoxelGame {
     const dy = e.movementY ?? 0;
     if (Math.abs(dx) > 80 || Math.abs(dy) > 80) return;
     this.player.yaw -= dx * 0.0025 * settings.sensitivity;
-    this.player.pitch = clamp(this.player.pitch - dy * 0.0025 * settings.sensitivity, -1.5, 1.5);
+    this.player.pitch = clamp(this.player.pitch - dy * 0.0025 * settings.sensitivity * (settings.invertY ? -1 : 1), -1.5, 1.5);
   };
 
   private onPointerUp = (e: PointerEvent) => {
@@ -5200,6 +5422,7 @@ export class VoxelGame {
       biome: this.currentBiome(),
       clock: this.clockLabel(),
       night: this.daylight < 0.45,
+      season: `${SEASON_NAME[this.season].icon} ${SEASON_NAME[this.season][getLang()]}`,
       position: { x: Math.round(this.player.pos.x), y: Math.round(this.player.pos.y), z: Math.round(this.player.pos.z) },
       flying: this.player.flying,
       swimming: this.player.swimming,
@@ -5233,6 +5456,11 @@ export class VoxelGame {
   private loop = () => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
+    if (settings.fpsLimit) {
+      const nowMs = performance.now();
+      if (nowMs - this.lastFrameAt < 1000 / settings.fpsLimit - 1.5) return;
+      this.lastFrameAt = nowMs;
+    }
     let dt = Math.min(this.clock.getDelta(), 0.05);
     if (this.hitStop > 0) {
       this.hitStop -= dt;
@@ -5264,6 +5492,8 @@ export class VoxelGame {
       this.updateItemDrops(dt);
       this.netMute++;
       this.updateFluids(dt);
+      this.updateFires(dt);
+      this.updateNature(dt);
       this.netMute--;
       this.updateLavaAmbience(dt);
       this.updateFurnaces(dt);

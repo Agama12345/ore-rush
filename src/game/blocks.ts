@@ -90,6 +90,7 @@ export const B = {
   BLUE_ICE: 81,
   BED: 82,
   BED_HEAD: 85,
+  FIRE: 86,
   COAL_BLOCK: 83,
   SPRUCE_PLANKS: 84,
 } as const;
@@ -205,6 +206,7 @@ export const T = {
   COAL_BLOCK_TILE: 104,
   CAMPFIRE_ICON: 106,
   BED_ICON: 107,
+  FIRE: 108,
   SPRUCE_PLANKS_TILE: 105,
   CAMPFIRE_MODEL_TL: 130,
   CAMPFIRE_MODEL_TR: 131,
@@ -369,6 +371,7 @@ export const BLOCKS: Record<number, BlockDef> = {
   [B.MUSHROOM_BROWN]: plant(B.MUSHROOM_BROWN, "Brown Mushroom", 0xa1764f, T.MUSH_BROWN),
   [B.DEAD_BUSH]: plant(B.DEAD_BUSH, "Dead Bush", 0x946428, T.DEAD_BUSH),
   [B.SAPLING]: plant(B.SAPLING, "Oak Sapling", 0x58883a, T.SAPLING),
+  [B.FIRE]: plant(B.FIRE, "Fire", 0xff8a24, T.FIRE, { emissive: true, glow: 0xff7a1a, hardness: 0.02, score: 0, replaceable: true }),
   [B.TORCH]: plant(B.TORCH, "Torch", 0xffc24a, T.TORCH, { emissive: true, glow: 0xffb13c, score: 4, replaceable: false }),
   [B.SUGAR_CANE]: plant(B.SUGAR_CANE, "Sugar Cane", 0x73a14b, T.SUGAR_CANE, { replaceable: false }),
   [B.LILY_PAD]: def(
@@ -792,8 +795,24 @@ const torchFrame = (ctx: CanvasRenderingContext2D, ox: number, oy: number, t: nu
   px(ctx, ox, oy, 7 + sway, 3, tall ? "#ffb13c" : "#ff8a1f");
   if (tall) px(ctx, ox, oy, 7 + sway, 2, "#ffd271");
 };
+const FIRE_FRAMES = 8;
+/** a flame sprite: every column is a tongue whose height wobbles with the frame, hot yellow at the tip of the core */
+const fireFrame = (ctx: CanvasRenderingContext2D, ox: number, oy: number, t: number) => {
+  for (let x = 1; x < 15; x++) {
+    const bell = 1 - Math.pow((x - 7.5) / 7.5, 2);
+    const wob = 0.5 + 0.5 * Math.sin(TAU * (t / FIRE_FRAMES + x * 0.13)) * Math.sin(x * 1.7 + t * 0.9);
+    const h = Math.round(3 + bell * (7 + 5 * wob) + hash2(x, t) * 2);
+    for (let k = 0; k < h; k++) {
+      const y = 15 - k;
+      const f = k / Math.max(1, h - 1);
+      const core = Math.abs(x - 7.5) < 3 && f < 0.72;
+      px(ctx, ox, oy, x, y, core ? (f < 0.3 ? "#ffe9a0" : "#ffc43a") : f > 0.8 ? "#d8390b" : f > 0.45 ? "#ff8a1f" : "#ff6a12");
+    }
+  }
+  for (let x = 4; x < 12; x++) px(ctx, ox, oy, x, 15, "#fff0b8");
+};
 /* every frame is painted once up front; playing the animation is then just three small putImageData calls (no allocations) */
-let animFrames: { water: ImageData[]; lava: ImageData[]; torch: ImageData[] } | null = null;
+let animFrames: { water: ImageData[]; lava: ImageData[]; torch: ImageData[]; fire: ImageData[] } | null = null;
 function buildAnimFrames() {
   const scratch = document.createElement("canvas");
   scratch.width = TS;
@@ -808,7 +827,7 @@ function buildAnimFrames() {
     }
     return list;
   };
-  animFrames = { water: grab(WATER_FRAMES, waterFrame), lava: grab(LAVA_FRAMES, lavaFrame), torch: grab(TORCH_FRAMES, torchFrame) };
+  animFrames = { water: grab(WATER_FRAMES, waterFrame), lava: grab(LAVA_FRAMES, lavaFrame), torch: grab(TORCH_FRAMES, torchFrame), fire: grab(FIRE_FRAMES, fireFrame) };
 }
 /** put the next frame of the animated tiles into the live atlas; true when the picture changed */
 export function animateAtlas(tick: number): boolean {
@@ -824,6 +843,8 @@ export function animateAtlas(tick: number): boolean {
   ctx.putImageData(f.lava[Math.floor(tick / 2) % LAVA_FRAMES], ox, oy);
   [ox, oy] = at(T.TORCH);
   ctx.putImageData(f.torch[tick % TORCH_FRAMES], ox, oy);
+  [ox, oy] = at(T.FIRE);
+  ctx.putImageData(f.fire[tick % FIRE_FRAMES], ox, oy);
   return true;
 }
 
@@ -1280,6 +1301,7 @@ PAINTERS[T.MUSH_BROWN] = mushroom("#a1764f", "#80593a", "#d8ccb6");
 PAINTERS[T.DEAD_BUSH] = deadBush;
 PAINTERS[T.SAPLING] = sapling;
 PAINTERS[T.TORCH] = (ctx, ox, oy) => torchFrame(ctx, ox, oy, 0);
+PAINTERS[T.FIRE] = (ctx, ox, oy) => fireFrame(ctx, ox, oy, 0);
 PAINTERS[T.JUNGLE_SIDE] = logSidePainter(["#5a4329", "#4e3a24", "#634b2e"], "#3a2818", "#7a5a38");
 PAINTERS[T.JUNGLE_TOP] = logTopPainter(["#9a7548", "#8a6840", "#a88352"], "#6a4a2a", "#4a3018");
 PAINTERS[T.JUNGLE_LEAVES] = leavesPainter(["#2f7a28", "#3a8c30", "#246620"], "#1a4a16", "#4caa3a");
@@ -1547,4 +1569,74 @@ export function blockIconStyle(id: number, useSide = false): CSSProperties {
     backgroundPosition: `${(col / (COLS - 1)) * 100}% ${(row / (ROWS - 1)) * 100}%`,
     imageRendering: "pixelated",
   };
+}
+
+/* ---- seasons: grass and leaves are repainted from the summer originals ---- */
+let seasonBase: Map<number, ImageData> | null = null;
+let seasonNow = "summer";
+const hex = (c: string): [number, number, number] => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+const AUTUMN_LEAVES = ["#c9631a", "#d98a1f", "#a8431a", "#e0b42a", "#8c5a1a"].map(hex);
+const AUTUMN_GRASS = ["#8c8a3a", "#9a8f3c", "#7e7a35"].map(hex);
+
+/** puts the season's colours on the grass and leaf tiles of the live atlas; true when something changed */
+export function applySeasonToAtlas(season: "spring" | "summer" | "autumn" | "winter"): boolean {
+  if (!cachedAtlas || season === seasonNow) return false;
+  const ctx = cachedAtlas.canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return false;
+  const tiles: [number, "grass" | "side" | "leaf" | "spruce" | "tall"][] = [
+    [T.GRASS_TOP, "grass"],
+    [T.GRASS_SIDE, "side"],
+    [T.LEAVES, "leaf"],
+    [T.BIRCH_LEAVES, "leaf"],
+    [T.SPRUCE_LEAVES, "spruce"],
+    [T.TALL_GRASS, "tall"],
+  ];
+  const at = (tile: number): [number, number] => [(tile % COLS) * TS, Math.floor(tile / COLS) * TS];
+  if (!seasonBase) {
+    seasonBase = new Map();
+    for (const [tile] of tiles) {
+      const [ox, oy] = at(tile);
+      seasonBase.set(tile, ctx.getImageData(ox, oy, TS, TS));
+    }
+  }
+  for (const [tile, kind] of tiles) {
+    const base = seasonBase.get(tile)!;
+    const out = new ImageData(new Uint8ClampedArray(base.data), TS, TS);
+    const d = out.data;
+    for (let i = 0; i < TS * TS; i++) {
+      const o = i * 4;
+      const r = d[o], g = d[o + 1], b = d[o + 2];
+      if (d[o + 3] === 0) continue;
+      const green = g > r && g >= b;
+      const lum = (r * 0.3 + g * 0.59 + b * 0.11) / 150;
+      const h = hash2((i % TS) + tile * 3, Math.floor(i / TS) + tile);
+      const set = (c: [number, number, number], k = 1) => {
+        d[o] = Math.min(255, c[0] * k);
+        d[o + 1] = Math.min(255, c[1] * k);
+        d[o + 2] = Math.min(255, c[2] * k);
+      };
+      const mix = (c: [number, number, number], a: number) => {
+        d[o] = r + (c[0] - r) * a;
+        d[o + 1] = g + (c[1] - g) * a;
+        d[o + 2] = b + (c[2] - b) * a;
+      };
+      if (season === "spring") {
+        if (kind === "leaf" && h > 0.88) set(hex("#f2b6d1"), 0.9 + lum * 0.2); // blossom
+        else if (green) set([r * 1.08, g * 1.14, b * 0.95]);
+      } else if (season === "autumn") {
+        if ((kind === "leaf" || kind === "tall") && green) set(AUTUMN_LEAVES[Math.floor(h * AUTUMN_LEAVES.length)], 0.7 + lum * 0.5);
+        else if ((kind === "grass" || kind === "side") && green) set(AUTUMN_GRASS[Math.floor(h * AUTUMN_GRASS.length)], 0.75 + lum * 0.4);
+        else if (kind === "spruce" && green) set([r * 0.95, g * 0.95, b * 0.9]);
+      } else if (season === "winter") {
+        if (kind === "grass" || (kind === "side" && green)) mix(hex("#eef6f8"), 0.8 - h * 0.15);
+        else if (kind === "leaf" && green) mix(hex("#e3edf1"), 0.45 + h * 0.3);
+        else if (kind === "spruce" && green) mix(hex("#e3edf1"), h > 0.6 ? 0.75 : 0.18);
+        else if (kind === "tall" && green) set(hex("#9a8a62"), 0.7 + lum * 0.5);
+      }
+    }
+    const [ox, oy] = at(tile);
+    ctx.putImageData(out, ox, oy);
+  }
+  seasonNow = season;
+  return true;
 }

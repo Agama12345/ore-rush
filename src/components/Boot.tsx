@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { wakeServer } from "../game/net";
 import type { Lang } from "../game/i18n";
-import meadow from "../assets/boot/meadow.jpg";
-import flowers from "../assets/boot/flowers.jpg";
-import desert from "../assets/boot/desert.jpg";
 
-const PICTURES = [meadow, desert, flowers];
+/* thirty pictures taken in the game itself: every season, morning to night */
+const PICTURES = Object.values(import.meta.glob("../assets/boot/*.jpg", { eager: true, query: "?url", import: "default" })) as string[];
+const shuffled = <T,>(list: T[]) => {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+};
 
 type Tip = { kind: "tip" | "fact"; pl: string; en: string };
 const TIPS: Tip[] = [
@@ -23,6 +29,21 @@ const TIPS: Tip[] = [
   { kind: "fact", pl: "Woda, lawa i płomień pochodni są animowane. Zobaczysz to, jeśli postoisz przy nich chwilę.", en: "Water, lava and torch flames are animated. Stand next to them for a moment and you will see." },
   { kind: "fact", pl: "Na serwerze tryb gry zmienia tylko OP. Pierwsze konto na świeżym serwerze dostaje te uprawnienia.", en: "On a server only the OP can change the game mode. The first account on a fresh server becomes OP." },
   { kind: "fact", pl: "Darmowy serwer zasypia, gdy nikt nie gra. Pierwsze wejście po przerwie może potrwać do minuty.", en: "A free server falls asleep when nobody plays. The first join after a break can take up to a minute." },
+  { kind: "tip", pl: "Krzesiwo podpala TNT i drewno. Ogień przechodzi na deski, drzewa i wełnę, więc uważaj na domy.", en: "Flint and steel lights TNT and wood. Fire spreads to planks, trees and wool, so mind your houses." },
+  { kind: "tip", pl: "Wodą ugasisz ogień: postaw ją obok płomieni albo wylej z wiadra.", en: "Water puts a fire out: place it next to the flames or pour it from a bucket." },
+  { kind: "tip", pl: "Krzemień czasem wypada ze żwiru. Z krzemienia i sztabki żelaza zrobisz krzesiwo.", en: "Flint sometimes drops from gravel. Flint and an iron ingot make a flint and steel." },
+  { kind: "fact", pl: "Pory roku zmieniają kolor trawy i liści: wiosną kwitną drzewa, jesienią robią się pomarańczowe, a zimą pada śnieg.", en: "Seasons recolour grass and leaves: trees blossom in spring, turn orange in autumn and snow falls in winter." },
+  { kind: "tip", pl: "Porę roku i jej długość ustawisz w Ustawieniach, w zakładce Świat. Możesz ją też zatrzymać.", en: "Set the season and its length in Settings under World. You can also freeze it." },
+  { kind: "fact", pl: "Tryb Cold Apocalypse to zawsze zima. Przy ognisku robi się cieplej, a pochodnie grzeją trochę.", en: "Cold Apocalypse is always winter. A campfire warms you up and torches give a little heat." },
+  { kind: "fact", pl: "Wiosną czasem pada deszcz. Pod dachem go nie zobaczysz ani nie usłyszysz.", en: "It rains now and then in spring. Under a roof you will neither see nor hear it." },
+  { kind: "tip", pl: "W Ustawieniach są trzy szybkie wersje grafiki: Niskie, Średnie i Wysokie. Pomagają, gdy gra się tnie.", en: "Settings has three quick graphics presets: Low, Medium and High. Handy when the game stutters." },
+  { kind: "tip", pl: "Limit klatek na 60 zmniejsza obciążenie komputera i zużycie baterii w laptopie.", en: "A frame limit of 60 lowers the load on your computer and saves laptop battery." },
+  { kind: "fact", pl: "Zapisujesz grę nie tylko przyciskiem: świat zapisuje się sam co kilkadziesiąt sekund.", en: "The game does not only save on a button press: the world saves itself every few dozen seconds." },
+  { kind: "fact", pl: "Wieśniacy mieszkają we wsiach, a ich domy mają łóżka. Spróbuj się zdrzemnąć w jednym z nich.", en: "Villagers live in villages and their houses have beds. Try taking a nap in one." },
+  { kind: "fact", pl: "W świecie żyją świnie, owce, krowy i kury, ale też zombie, szkielety, creepery i pająki. Zwierzęta dadzą Ci jedzenie.", en: "The world is home to pigs, sheep, cows and chickens, but also zombies, skeletons, creepers and spiders. Animals give you food." },
+  { kind: "fact", pl: "Ognisko ma żywy płomień i trzaska, kiedy stoisz blisko. Zimą to najlepszy sposób, żeby się ogrzać.", en: "A campfire has a living flame and crackles when you stand close. In winter it is the best way to warm up." },
+  { kind: "tip", pl: "Na serwerze wpisz /list, żeby zobaczyć, kto gra, albo /help, żeby poznać komendy.", en: "On a server type /list to see who is playing or /help for the commands." },
+  { kind: "fact", pl: "Muzyka w tle jest tworzona na bieżąco, więc nigdy nie zabrzmi dokładnie tak samo. Ściszysz ją w Ustawieniach.", en: "The background music is generated as you play, so it never sounds exactly the same. Turn it down in Settings." },
   { kind: "tip", pl: "Własną skórkę narysujesz w edytorze skórek w menu głównym. Widać ją też w ręce.", en: "Draw your own skin in the skin editor on the main menu. It shows on your hand too." },
 ];
 
@@ -32,6 +53,7 @@ type Props = { lang: Lang; engineReady: boolean; onDone: () => void };
 export function BootScreen({ lang, engineReady, onDone }: Props) {
   const pl = lang === "pl";
   const [tipIndex, setTipIndex] = useState(() => Math.floor(Math.random() * TIPS.length));
+  const [order] = useState(() => shuffled(PICTURES));
   const [picture, setPicture] = useState(0);
   const [fontsReady, setFontsReady] = useState(false);
   const saved = useRef<string | null>(null);
@@ -50,7 +72,7 @@ export function BootScreen({ lang, engineReady, onDone }: Props) {
 
   useEffect(() => {
     const t = window.setInterval(() => setTipIndex((i) => (i + 1) % TIPS.length), 4800);
-    const p = window.setInterval(() => setPicture((i) => (i + 1) % PICTURES.length), 5200);
+    const p = window.setInterval(() => setPicture((i) => (i + 1) % Math.max(1, order.length)), 5200);
     const m = window.setTimeout(() => setMinTime(true), 2600);
     const g = window.setTimeout(() => setGiveUp(true), 75000);
     (document.fonts?.ready ?? Promise.resolve()).then(() => setFontsReady(true), () => setFontsReady(true));
@@ -60,7 +82,7 @@ export function BootScreen({ lang, engineReady, onDone }: Props) {
       window.clearTimeout(m);
       window.clearTimeout(g);
     };
-  }, []);
+  }, [order.length]);
 
   useEffect(() => {
     if (!hasServer) return;
@@ -98,8 +120,8 @@ export function BootScreen({ lang, engineReady, onDone }: Props) {
 
   return (
     <div className={`boot ${leaving ? "boot-out" : ""}`} role="status" aria-live="polite">
-      {PICTURES.map((src, i) => (
-        <img key={src} src={src} alt="" className={`boot-pic ${i === picture ? "boot-pic-on" : ""}`} draggable={false} />
+      {order.slice(Math.max(0, picture - 1), picture + 2).map((src) => (
+        <img key={src} src={src} alt="" className={`boot-pic ${src === order[picture] ? "boot-pic-on" : ""}`} draggable={false} />
       ))}
       <div className="boot-shade" />
       <div className="boot-name">
