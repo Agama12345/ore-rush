@@ -209,6 +209,20 @@ export default function SettingsDialog({ lang, touch, renderDistance, onRenderDi
                 <Slider label={T("Głośność ogólna", "Master volume")} value={s.volume} min={0} max={1} step={0.05} show={pct(s.volume)} onChange={(v) => changeSettings({ volume: v })} onDone={() => sound.ui()} />
                 <Slider label={T("Wiatr i odgłosy natury", "Wind and ambience")} value={s.ambient} min={0} max={1} step={0.05} show={pct(s.ambient)} onChange={(v) => changeSettings({ ambient: v })} />
                 <Toggle label={T("Dźwięki kliknięć w menu", "Menu click sounds")} on={s.uiSounds} onChange={(v) => changeSettings({ uiSounds: v })} />
+                <Choice
+                  label={T("Styl muzyki", "Music style")}
+                  value={s.musicStyle}
+                  options={[
+                    ["auto", T("Automatyczny", "Automatic")],
+                    ["calm", T("Spokojna", "Calm")],
+                    ["adventure", T("Przygoda", "Adventure")],
+                    ["warm", T("Ciepła", "Warm")],
+                    ["night", T("Noc", "Night")],
+                    ["winter", T("Zima", "Winter")],
+                    ["cave", T("Jaskinia", "Cave")],
+                  ]}
+                  onChange={(v) => changeSettings({ musicStyle: v })}
+                />
                 <Slider label={T("Muzyka w tle", "Background music")} value={s.music} min={0} max={1} step={0.05} show={pct(s.music)} onChange={(v) => { changeSettings({ music: v }); sound.applyVolume(); }} />
               </>
             )}

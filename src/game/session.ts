@@ -126,3 +126,6 @@ export function rememberServer(url: string) {
   if (!u) return;
   put(SERVERS, [u, ...knownServers().filter((x) => x !== u)].slice(0, 8));
 }
+
+/** Address the Multiplayer screen starts with. Fill in the hosted server (e.g. "wss://name.onrender.com"). */
+export const DEFAULT_SERVER = "";

@@ -1,3 +1,4 @@
+import { DEFAULT_SERVER } from "../game/session";
 import { useEffect, useRef, useState } from "react";
 import { wakeServer } from "../game/net";
 import type { Lang } from "../game/i18n";
@@ -59,9 +60,9 @@ export function BootScreen({ lang, engineReady, onDone }: Props) {
   const saved = useRef<string | null>(null);
   if (saved.current === null) {
     try {
-      saved.current = localStorage.getItem("orerush-server") || "";
+      saved.current = localStorage.getItem("orerush-server") || DEFAULT_SERVER;
     } catch {
-      saved.current = "";
+      saved.current = DEFAULT_SERVER;
     }
   }
   const hasServer = !!saved.current && !/^(wss?:\/\/)?(localhost|127\.)/i.test(saved.current);

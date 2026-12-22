@@ -91,6 +91,10 @@ export const B = {
   BED: 82,
   BED_HEAD: 85,
   FIRE: 86,
+  DOOR: 87,
+  DOOR_TOP: 88,
+  DOOR_OPEN: 89,
+  DOOR_TOP_OPEN: 90,
   COAL_BLOCK: 83,
   SPRUCE_PLANKS: 84,
 } as const;
@@ -207,6 +211,9 @@ export const T = {
   CAMPFIRE_ICON: 106,
   BED_ICON: 107,
   FIRE: 108,
+  DOOR_BOTTOM: 109,
+  DOOR_TOP: 110,
+  DOOR_ICON: 111,
   SPRUCE_PLANKS_TILE: 105,
   CAMPFIRE_MODEL_TL: 130,
   CAMPFIRE_MODEL_TR: 131,
@@ -385,6 +392,10 @@ export const BLOCKS: Record<number, BlockDef> = {
   [B.COAL_BLOCK]: def({ id: B.COAL_BLOCK, name: "Coal Block", color: 0x2a2a2a, hardness: 5, score: 8, tool: "pickaxe" }, { top: T.COAL_BLOCK_TILE }),
   [B.SPRUCE_PLANKS]: def({ id: B.SPRUCE_PLANKS, name: "Spruce Planks", color: 0x6e4a2a, hardness: 0.42, score: 5, tool: "axe" }, { top: T.SPRUCE_PLANKS_TILE }),
   [B.BED_HEAD]: def({ id: B.BED_HEAD, name: "Bed", color: 0xb83b3b, hardness: 0.3, score: 6, tool: "axe", solid: false, transparent: true }, { top: T.BED_ICON, side: T.BED_ICON }),
+  [B.DOOR]: def({ id: B.DOOR, name: "Door", color: 0x9a6a3a, hardness: 0.5, score: 4, tool: "axe", solid: true, transparent: true }, { top: T.DOOR_ICON, side: T.DOOR_ICON }),
+  [B.DOOR_TOP]: def({ id: B.DOOR_TOP, name: "Door", color: 0x9a6a3a, hardness: 0.5, score: 0, tool: "axe", solid: true, transparent: true }, { top: T.DOOR_ICON, side: T.DOOR_ICON }),
+  [B.DOOR_OPEN]: def({ id: B.DOOR_OPEN, name: "Door", color: 0x9a6a3a, hardness: 0.5, score: 0, tool: "axe", solid: false, transparent: true }, { top: T.DOOR_ICON, side: T.DOOR_ICON }),
+  [B.DOOR_TOP_OPEN]: def({ id: B.DOOR_TOP_OPEN, name: "Door", color: 0x9a6a3a, hardness: 0.5, score: 0, tool: "axe", solid: false, transparent: true }, { top: T.DOOR_ICON, side: T.DOOR_ICON }),
   [B.BED]: def({ id: B.BED, name: "Bed", color: 0xb83b3b, hardness: 0.3, score: 6, tool: "axe", solid: false, transparent: true }, { top: T.BED_ICON, side: T.BED_ICON }),
 };export const ORE_IDS = [B.COAL, B.IRON, B.GOLD, B.REDSTONE, B.LAPIS, B.DIAMOND, B.EMERALD];
 
@@ -1302,6 +1313,37 @@ PAINTERS[T.DEAD_BUSH] = deadBush;
 PAINTERS[T.SAPLING] = sapling;
 PAINTERS[T.TORCH] = (ctx, ox, oy) => torchFrame(ctx, ox, oy, 0);
 PAINTERS[T.FIRE] = (ctx, ox, oy) => fireFrame(ctx, ox, oy, 0);
+/* ---- doors: planks with panels, the upper half has a little window ---- */
+const doorWood = (ctx: CanvasRenderingContext2D, ox: number, oy: number, top: boolean) => {
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const edge = x < 2 || x > 13 || (top ? y < 2 : y > 13);
+      const grain = hash2(x * 3, Math.floor(y / 2)) * 0.16;
+      px(ctx, ox, oy, x, y, edge ? (hash2(x, y) < 0.5 ? "#5a3a1b" : "#623f1e") : `rgb(${Math.round(150 - grain * 120)},${Math.round(104 - grain * 90)},${Math.round(56 - grain * 60)})`);
+    }
+  }
+  const inset = (x0: number, y0: number, x1: number, y1: number) => {
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) px(ctx, ox, oy, x, y, x === x0 || y === y0 ? "#6b4421" : x === x1 || y === y1 ? "#b27d44" : "#8c5f30");
+  };
+  if (top) {
+    for (let x = 4; x <= 11; x++) for (let y = 3; y <= 11; y++) px(ctx, ox, oy, x, y, x === 7 || x === 8 || y === 7 ? "#6b4421" : (x + y) % 5 === 0 ? "#d9f1ff" : "#9fd2ee");
+  } else {
+    inset(3, 2, 12, 6);
+    inset(3, 8, 12, 12);
+    px(ctx, ox, oy, 12, 7, "#d8d8d8");
+    px(ctx, ox, oy, 12, 8, "#9a9a9a");
+  }
+};
+PAINTERS[T.DOOR_BOTTOM] = (ctx, ox, oy) => doorWood(ctx, ox, oy, false);
+PAINTERS[T.DOOR_TOP] = (ctx, ox, oy) => doorWood(ctx, ox, oy, true);
+PAINTERS[T.DOOR_ICON] = (ctx, ox, oy) => {
+  for (let y = 1; y < 15; y++) for (let x = 4; x < 12; x++) {
+    const edge = x === 4 || x === 11 || y === 1 || y === 14;
+    px(ctx, ox, oy, x, y, edge ? "#5a3a1b" : y >= 3 && y <= 6 && x >= 6 && x <= 9 ? "#9fd2ee" : y < 8 ? "#9a6a3a" : y === 8 ? "#6b4421" : "#8c5f30");
+  }
+  px(ctx, ox, oy, 10, 8, "#d8d8d8");
+};
+
 PAINTERS[T.JUNGLE_SIDE] = logSidePainter(["#5a4329", "#4e3a24", "#634b2e"], "#3a2818", "#7a5a38");
 PAINTERS[T.JUNGLE_TOP] = logTopPainter(["#9a7548", "#8a6840", "#a88352"], "#6a4a2a", "#4a3018");
 PAINTERS[T.JUNGLE_LEAVES] = leavesPainter(["#2f7a28", "#3a8c30", "#246620"], "#1a4a16", "#4caa3a");
@@ -1640,3 +1682,8 @@ export function applySeasonToAtlas(season: "spring" | "summer" | "autumn" | "win
   seasonNow = season;
   return true;
 }
+
+/** a door half is one slab at the edge of its cell: canonical position is the north edge, open doors swing to the next edge */
+export const DOOR_CLOSED_BOX: [number, number, number, number, number, number] = [0, 0, 0, 1, 1, 0.19];
+export const DOOR_OPEN_BOX: [number, number, number, number, number, number] = [0.81, 0, 0, 1, 1, 1];
+export const isDoorBlock = (id: number) => id >= B.DOOR && id <= B.DOOR_TOP_OPEN;

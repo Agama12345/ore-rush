@@ -24,6 +24,25 @@ type ToneOpts = {
   detune?: number;
 };
 
+
+const NOTE_INDEX: Record<string, number> = { C: 0, "C#": 1, D: 2, "D#": 3, E: 4, F: 5, "F#": 6, G: 7, "G#": 8, A: 9, "A#": 10, B: 11 };
+/** "A4" -> 440 */
+function noteFreq(name: string): number {
+  const m = /^([A-G]#?)(\d)$/.exec(name)!;
+  return 440 * Math.pow(2, (NOTE_INDEX[m[1]] + (Number(m[2]) + 1) * 12 - 69) / 12);
+}
+
+type MusicStyle = { step: number; chordSteps: number; chords: string[][]; chance: [number, number]; octave: number; voice: "piano" | "bell" | "soft"; bass: number; pad: number };
+/** six moods; each is a chord loop, a tempo and a voice */
+export const MUSIC_STYLES: Record<string, MusicStyle> = {
+  calm: { step: 0.45, chordSteps: 8, voice: "piano", chance: [0.5, 0.25], octave: 0.3, bass: 0.16, pad: 0.03, chords: [["C2", "C4", "E4", "G4", "B4", "C5"], ["A1", "A3", "C4", "E4", "G4", "A4"], ["F1", "F3", "C4", "E4", "F4", "A4"], ["G1", "G3", "B3", "D4", "G4", "D5"]] },
+  adventure: { step: 0.3, chordSteps: 8, voice: "piano", chance: [0.7, 0.4], octave: 0.4, bass: 0.17, pad: 0.025, chords: [["D2", "D4", "F#4", "A4", "D5", "F#5"], ["B1", "B3", "D4", "F#4", "B4", "D5"], ["G1", "G3", "B3", "D4", "G4", "B4"], ["A1", "A3", "C#4", "E4", "A4", "C#5"]] },
+  warm: { step: 0.38, chordSteps: 8, voice: "piano", chance: [0.6, 0.35], octave: 0.25, bass: 0.15, pad: 0.03, chords: [["G1", "G3", "B3", "D4", "G4", "B4"], ["E2", "E3", "G3", "B3", "E4", "G4"], ["C2", "C3", "E3", "G3", "C4", "E4"], ["D2", "D3", "F#3", "A3", "D4", "F#4"]] },
+  night: { step: 0.7, chordSteps: 6, voice: "bell", chance: [0.32, 0.16], octave: 0.35, bass: 0.12, pad: 0.04, chords: [["A1", "A3", "C4", "E4", "A4", "C5"], ["F1", "F3", "A3", "C4", "F4", "A4"], ["C2", "C4", "E4", "G4", "C5", "E5"], ["E2", "E4", "G4", "B3", "E5", "G5"]] },
+  winter: { step: 0.6, chordSteps: 6, voice: "bell", chance: [0.45, 0.25], octave: 0.6, bass: 0.1, pad: 0.03, chords: [["E2", "E4", "G4", "B4", "E5", "G5"], ["C2", "C4", "E4", "G4", "C5", "E5"], ["G1", "G4", "B4", "D5", "G5", "B5"], ["D2", "D4", "F#4", "A4", "D5", "F#5"]] },
+  cave: { step: 0.9, chordSteps: 4, voice: "soft", chance: [0.2, 0.12], octave: 0.1, bass: 0.14, pad: 0.05, chords: [["D1", "D3", "F3", "A3", "D4", "F4"], ["A#1", "A#2", "D3", "F3", "A#3", "D4"], ["G1", "G2", "A#2", "D3", "G3", "A#3"], ["A1", "A2", "C#3", "E3", "A3", "C#4"]] },
+};
+
 export class SoundEngine {
   enabled = true;
   private ctx: AudioContext | null = null;
@@ -1151,6 +1170,19 @@ export class SoundEngine {
     this.noise(0.04, 0.03 * settings.ambient, 6000 + Math.random() * 2500, "highpass", Math.random() * 0.05);
   }
 
+  /** a wooden door: a short creak when it opens, a knock when it closes */
+  door(open: boolean) {
+    if (open) {
+      this.tone(190, 0.22, { type: "sawtooth", vol: 0.05, slide: 150 });
+      this.tone(380, 0.16, { type: "triangle", vol: 0.03, slide: 300, delay: 0.03 });
+      this.noise(0.08, 0.09, 1200, "bandpass", 0.12, 1.2);
+    } else {
+      this.tone(120, 0.1, { type: "sine", vol: 0.22, slide: 62 });
+      this.noise(0.05, 0.2, 900, "lowpass");
+      this.noise(0.03, 0.08, 2600, "bandpass", 0.02, 1.5);
+    }
+  }
+
   sizzle() {
     if (!this.throttle("sizzle", 0.25)) return;
     this.noise(0.8, 0.24, 4500, "highpass", 0, 0.6);
@@ -1247,34 +1279,70 @@ export class SoundEngine {
     }
   }
 
+  /** a soft bell: a sine with two inharmonic partials, quick strike and a long ring */
+  private bell(freq: number, at: number, vol: number, dur = 3.6) {
+    const ctx = this.ctx;
+    const bus = this.musicBus;
+    if (!ctx || !bus) return;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vol, at + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    g.connect(bus);
+    for (const [mult, level] of [[1, 1], [2.76, 0.22], [5.4, 0.07]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = freq * mult;
+      const og = ctx.createGain();
+      og.gain.value = level;
+      osc.connect(og).connect(g);
+      osc.start(at);
+      osc.stop(at + dur + 0.1);
+    }
+  }
+
+  private musicStyleName = "calm";
+
+  /** the game says what the moment feels like; the settings can pin one style instead */
+  setMusicMood(mood: string) {
+    const wanted = settings.musicStyle === "auto" ? mood : settings.musicStyle;
+    if (wanted === this.musicStyleName || !MUSIC_STYLES[wanted]) return;
+    this.musicStyleName = wanted;
+    this.musicStep = 0;
+  }
+
   private musicTick() {
     const ctx = this.ensure();
     if (!ctx || !this.musicBus || ctx.state !== "running") return;
+    const style = MUSIC_STYLES[this.musicStyleName] ?? MUSIC_STYLES.calm;
     const now = ctx.currentTime + 0.05;
-    // C - Am - F - G, eight steps of 0.45 s each: bass, then chord tones for the pad and the tune
-    const chords = [
-      [65.41, 261.63, 329.63, 392.0, 493.88, 523.25],
-      [55.0, 220.0, 261.63, 329.63, 392.0, 440.0],
-      [43.65, 174.61, 261.63, 329.63, 349.23, 440.0],
-      [49.0, 196.0, 246.94, 293.66, 392.0, 587.33],
-    ];
-    const chord = chords[Math.floor(this.musicStep / 8) % 4];
-    const beat = this.musicStep % 8;
+    const chord = style.chords[Math.floor(this.musicStep / style.chordSteps) % style.chords.length].map(noteFreq);
+    const beat = this.musicStep % style.chordSteps;
+    const play = (f: number, vol: number, dur: number) => {
+      if (style.voice === "bell") this.bell(f, now, vol * 0.9, dur + 1);
+      else if (style.voice === "soft") this.pad(f, now, vol * 0.55, dur + 1.4);
+      else this.pluck(f, now, vol, dur);
+    };
     if (beat === 0) {
-      this.pluck(chord[0] * 2, now, 0.16, 4);
-      this.pad(chord[1], now, 0.03, 4.2);
-      this.pad(chord[3], now, 0.022, 4.2);
+      this.pluck(chord[0] * 2, now, style.bass, style.chordSteps * style.step + 0.6);
+      this.pad(chord[1], now, style.pad, style.chordSteps * style.step + 0.8);
+      this.pad(chord[3], now, style.pad * 0.7, style.chordSteps * style.step + 0.8);
     }
-    // the tune: sparse, mostly on the offbeats, stepping through the chord tones with the odd rest
-    const chance = beat % 2 === 0 ? 0.5 : 0.25;
+    const chance = beat % 2 === 0 ? style.chance[0] : style.chance[1];
     if (beat !== 0 && Math.random() < chance) {
-      const tone = chord[2 + Math.floor(Math.random() * 4)];
-      this.pluck(tone * (Math.random() < 0.3 ? 2 : 1), now, 0.075 + Math.random() * 0.03, 2.8);
+      const f = chord[2 + Math.floor(Math.random() * 4)];
+      play(f * (Math.random() < style.octave ? 2 : 1), 0.075 + Math.random() * 0.03, 2.6);
     }
     // a long rest every so often, the way a calm tune breathes
-    if (this.musicStep % 32 === 31 && Math.random() < 0.5) this.musicStep += 8;
+    if (this.musicStep % (style.chordSteps * 4) === style.chordSteps * 4 - 1 && Math.random() < 0.5) this.musicStep += style.chordSteps;
     this.musicStep++;
   }
+
+  private musicLoop = () => {
+    this.musicTick();
+    const style = MUSIC_STYLES[this.musicStyleName] ?? MUSIC_STYLES.calm;
+    this.musicTimer = window.setTimeout(this.musicLoop, style.step * 1000);
+  };
 
   startMusic() {
     if (this.musicTimer !== null) return;
@@ -1300,8 +1368,47 @@ export class SoundEngine {
       this.musicBus = bus;
     }
     this.applyVolume();
-    this.musicTick();
-    this.musicTimer = window.setInterval(() => this.musicTick(), 450);
+    this.musicLoop();
+  }
+
+  /** rain as a steady wash of noise; indoors it is dull and quieter. level 0 fades it out */
+  private rainGain: GainNode | null = null;
+  private rainFilter: BiquadFilterNode | null = null;
+  setRain(level: number, muffled: boolean) {
+    const ctx = this.ensure();
+    if (!ctx || !this.dry) return;
+    if (!this.rainGain) {
+      if (level <= 0 || !this.pinkNoiseBuffer) return;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 7000;
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 500;
+      const layer = (buffer: AudioBuffer, hpFreq: number, level2: number) => {
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.loop = true;
+        src.loopStart = Math.random();
+        const f = ctx.createBiquadFilter();
+        f.type = "highpass";
+        f.frequency.value = hpFreq;
+        const g2 = ctx.createGain();
+        g2.gain.value = level2;
+        src.connect(f).connect(g2).connect(hp);
+        src.start();
+      };
+      layer(this.pinkNoiseBuffer, 300, 1);
+      if (this.noiseBuffer) layer(this.noiseBuffer, 3500, 0.35);
+      hp.connect(lp).connect(gain).connect(this.dry);
+      this.rainGain = gain;
+      this.rainFilter = lp;
+    }
+    const t = ctx.currentTime;
+    this.rainGain.gain.setTargetAtTime(level * 0.17 * settings.ambient * (muffled ? 0.5 : 1), t, 0.7);
+    this.rainFilter!.frequency.setTargetAtTime(muffled ? 800 : 7000, t, 0.5);
   }
 
   select() {

@@ -22,6 +22,9 @@ import {
   type ToolKind,
   T,
   applySeasonToAtlas,
+  isDoorBlock,
+  DOOR_CLOSED_BOX,
+  DOOR_OPEN_BOX,
 } from "./blocks";
 import { SEASON_NAME, SEASON_TINT, seasonForDay, type Season } from "./seasons";
 import { CAMPFIRE_ELEMENTS } from "./campfire";
@@ -75,6 +78,8 @@ import { createRemoteRig, type RemoteRig } from "./remotePlayer";
 
 export type GameScreen = "menu" | "playing" | "paused" | "over";
 /** the four horizontal directions a bed can lie in: +X, +Z, -X, -Z (x, z offsets) */
+/** quarter turns of a door slab for each look direction (BED_DIRS order): the slab stands across the way, on the player's side */
+const DOOR_TURNS = [1, 0, 3, 2];
 const BED_DIRS: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 /** turn a box [x0,y0,z0,x1,y1,z1] by quarter turns around the block centre */
 function turnBox(b: [number, number, number, number, number, number], turns: number): [number, number, number, number, number, number] {
@@ -525,8 +530,10 @@ export class VoxelGame {
   private rainTimer = 60;
   private lastFrameAt = 0;
   private natureTimer = 3;
-  private rainTickTimer = 0;
   private campTimer = 0;
+  private moodTimer = 0;
+  private dayMood = "calm";
+  private dayMoodLeft = 60;
   private fires = new Map<string, { x: number; y: number; z: number; life: number }>();
   private fireTimer = 0;
   private fireHurt = 0;
@@ -1417,6 +1424,11 @@ export class VoxelGame {
     if (this.target && !this.keys.has("ShiftLeft")) {
       const { x: tx, y: ty, z: tz } = this.target;
       const used = this.getBlock(tx, ty, tz);
+      if (isDoorBlock(used)) {
+        this.triggerSwing();
+        this.toggleDoor(tx, ty, tz);
+        return;
+      }
       if (used === B.CRAFTING) {
         this.triggerSwing();
         this.openContainer("table");
@@ -1641,6 +1653,25 @@ export class VoxelGame {
       return;
     }
 
+    if (def.id === B.DOOR) {
+      // two blocks tall, standing across the way the player is looking
+      if (!isReplaceable(this.getBlock(x, y + 1, z)) || !isSolid(this.getBlock(x, y - 1, z))) {
+        this.sfx.deny();
+        return;
+      }
+      this.camera.getWorldDirection(this.tempDir);
+      const k = Math.abs(this.tempDir.x) > Math.abs(this.tempDir.z) ? (this.tempDir.x > 0 ? 0 : 2) : this.tempDir.z > 0 ? 1 : 3;
+      const turns = DOOR_TURNS[k];
+      this.setBlock(x, y, z, B.DOOR);
+      this.setBlock(x, y + 1, z, B.DOOR_TOP);
+      this.setOrient(x, y, z, turns);
+      this.setOrient(x, y + 1, z, turns);
+      this.sfx.place("wood");
+      this.triggerSwing();
+      if (this.mode !== "creative" && slot) this.consumeHeld();
+      return;
+    }
+
     let bedHead: [number, number, number] | null = null;
     if (def.id === B.BED) {
       // a bed is two blocks long, laid in the direction the player is looking
@@ -1820,6 +1851,27 @@ export class VoxelGame {
     const bigger = new Uint8Array(needed * layer);
     bigger.set(chunk.blocks);
     chunk.blocks = bigger;
+  }
+
+  private getOrient(x: number, y: number, z: number): number {
+    const cx = Math.floor(x / CHUNK_SIZE);
+    const cz = Math.floor(z / CHUNK_SIZE);
+    return this.orient.get(this.key(cx, cz))?.get(blockIndex(x - cx * CHUNK_SIZE, y, z - cz * CHUNK_SIZE)) ?? 0;
+  }
+
+  /** opens or closes a door; both halves change together */
+  private toggleDoor(x: number, y: number, z: number) {
+    const id = this.getBlock(x, y, z);
+    const by = id === B.DOOR_TOP || id === B.DOOR_TOP_OPEN ? y - 1 : y;
+    const bottom = this.getBlock(x, by, z);
+    if (bottom !== B.DOOR && bottom !== B.DOOR_OPEN) return;
+    const turns = this.getOrient(x, by, z);
+    const opening = bottom === B.DOOR;
+    this.setBlock(x, by, z, opening ? B.DOOR_OPEN : B.DOOR);
+    this.setBlock(x, by + 1, z, opening ? B.DOOR_TOP_OPEN : B.DOOR_TOP);
+    this.setOrient(x, by, z, turns);
+    this.setOrient(x, by + 1, z, turns);
+    this.sfx.door(opening);
   }
 
   private setOrient(x: number, y: number, z: number, value: number) {
@@ -2641,6 +2693,16 @@ export class VoxelGame {
           if (!def) continue;
           const light = def.emissive ? 1.18 : this.skyLight(chunk, lx, y, lz);
 
+          /* ---- doors: one thin slab per half ---- */
+          if (id >= B.DOOR && id <= B.DOOR_TOP_OPEN) {
+            const open = id === B.DOOR_OPEN || id === B.DOOR_TOP_OPEN;
+            const upper = id === B.DOOR_TOP || id === B.DOOR_TOP_OPEN;
+            const turns = orientMap?.get(blockIndex(lx, y, lz)) ?? 0;
+            const tile = upper ? T.DOOR_TOP : T.DOOR_BOTTOM;
+            this.emitBox(buffers.cutout, originX + lx, y, originZ + lz, turnBox(open ? DOOR_OPEN_BOX : DOOR_CLOSED_BOX, turns), T.PLANKS, tile, Math.min(1.25, light));
+            continue;
+          }
+
           /* ---- the bed: a low model made of boxes ---- */
           if (id === B.BED || id === B.BED_HEAD) {
             const shade = Math.min(1.25, light);
@@ -3263,7 +3325,11 @@ export class VoxelGame {
   /* ------------------------------------------------------------------ */
   /** birds by day, crickets at night, the patter of rain and the crackle of a campfire close by */
   private updateNature(dt: number) {
-    if (this.screen !== "playing") return;
+    if (this.screen !== "playing") {
+      this.sfx.setRain(0, false);
+      this.sfx.setMusicMood("calm");
+      return;
+    }
     const outdoors = !this.precipSheltered;
     this.natureTimer -= dt;
     if (outdoors && this.natureTimer <= 0) {
@@ -3273,12 +3339,20 @@ export class VoxelGame {
       if (day && !raining && (this.season === "spring" || this.season === "summer")) this.sfx.birdChirp();
       else if (!day && this.season !== "winter") this.sfx.cricket();
     }
-    if (this.precip.visible && this.precipKind === "rain") {
-      this.rainTickTimer -= dt;
-      if (this.rainTickTimer <= 0) {
-        this.rainTickTimer = 0.07;
-        this.sfx.rainTick();
+    // rain is a steady sound (dull under a roof); the music follows the moment
+    this.moodTimer -= dt;
+    if (this.moodTimer <= 0) {
+      this.moodTimer = 0.5;
+      const raining = settings.weather && this.season === "spring" && this.rainOn;
+      this.sfx.setRain(raining ? 1 : 0, this.precipSheltered);
+      const deep = this.player.pos.y < SEA_LEVEL - 8 && this.precipSheltered;
+      this.dayMoodLeft -= 0.5;
+      if (this.dayMoodLeft <= 0) {
+        this.dayMoodLeft = 120 + Math.random() * 90;
+        const options = ["calm", "adventure", "warm"].filter((m) => m !== this.dayMood);
+        this.dayMood = options[Math.floor(Math.random() * options.length)];
       }
+      this.sfx.setMusicMood(deep ? "cave" : this.daylight < 0.4 ? "night" : this.season === "winter" ? "winter" : this.dayMood);
     }
     this.campTimer -= dt;
     if (this.campTimer <= 0) {
@@ -4999,6 +5073,11 @@ export class VoxelGame {
         }
       }
     }
+    if (isDoorBlock(id)) {
+      // the other half goes with it
+      const up = id === B.DOOR || id === B.DOOR_OPEN;
+      this.setBlock(x, up ? y + 1 : y - 1, z, 0);
+    }
     this.setBlock(x, y, z, 0);
     this.minedCounts[id] = (this.minedCounts[id] ?? 0) + 1;
     this.blocksMined++;
@@ -5013,7 +5092,7 @@ export class VoxelGame {
     this.sfx.broke(materialOf(id) as Material, def.isOre);
     this.trauma = Math.min(1, this.trauma + (def.isOre ? 0.16 : 0.05));
     this.fovKick = Math.max(this.fovKick, def.isOre ? 1.6 : 0.4);
-    this.addToKit(id === B.BED_HEAD ? B.BED : id, x, y, z);
+    this.addToKit(id === B.BED_HEAD ? B.BED : isDoorBlock(id) ? B.DOOR : id, x, y, z);
 
     if (this.mode === "sprint") {
       if (def.isOre) this.collectOre(id, false);

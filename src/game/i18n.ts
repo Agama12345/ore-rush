@@ -459,6 +459,8 @@ const PL_NAMES: Record<string, string> = {
   "Iron Chestplate": "Żelazny napierśnik",
   "Diamond Chestplate": "Diamentowy napierśnik",
   Campfire: "Ognisko",
+  Door: "Drzwi",
+  Fire: "Ogień",
   "Portal Sword": "Miecz portalu",
   "Monkey Sword": "Miecz małpy",
   "Nest Sword": "Miecz gniazda",

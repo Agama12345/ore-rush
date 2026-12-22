@@ -31,6 +31,7 @@ export type Settings = {
   ambient: number; // 0-1 wind and nature
   music: number; // 0-1 background music
   uiSounds: boolean; // clicks in the menus
+  musicStyle: "auto" | "calm" | "adventure" | "warm" | "night" | "winter" | "cave";
   brightness: number; // 0.8-1.4
   fpsLimit: number; // 0 = as fast as the screen allows
   clouds: boolean;
@@ -55,6 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ambient: 1,
   music: 0.5,
   uiSounds: true,
+  musicStyle: "auto",
   brightness: 1,
   fpsLimit: 0,
   clouds: true,
@@ -86,6 +88,7 @@ function load(): Settings {
       s.ambient = clampNum(raw.ambient, 0, 1, s.ambient);
       s.music = clampNum(raw.music, 0, 1, s.music);
       s.uiSounds = raw.uiSounds !== false;
+      s.musicStyle = ["auto", "calm", "adventure", "warm", "night", "winter", "cave"].includes(raw.musicStyle) ? raw.musicStyle : "auto";
       s.brightness = clampNum(raw.brightness, 0.8, 1.4, s.brightness);
       s.fpsLimit = [0, 30, 60, 120].includes(raw.fpsLimit) ? raw.fpsLimit : 0;
       s.clouds = raw.clouds !== false;
@@ -148,7 +151,7 @@ export function bindKey(action: KeyAction, code: string) {
 
 export function resetSettings(part: "graphics" | "sound" | "keys" | "world") {
   if (part === "keys") settings.keys = { ...DEFAULT_KEYS };
-  else if (part === "sound") Object.assign(settings, { volume: DEFAULT_SETTINGS.volume, ambient: DEFAULT_SETTINGS.ambient, music: DEFAULT_SETTINGS.music, uiSounds: true });
+  else if (part === "sound") Object.assign(settings, { volume: DEFAULT_SETTINGS.volume, ambient: DEFAULT_SETTINGS.ambient, music: DEFAULT_SETTINGS.music, uiSounds: true, musicStyle: "auto" });
   else if (part === "world") Object.assign(settings, { season: "auto", seasonDays: 5, weather: true });
   else Object.assign(settings, { brightness: 1, fpsLimit: 0, clouds: true, showHand: true, crosshair: "plus", fov: 72, sensitivity: 1, resolution: 1, autoResolution: true, bob: 1, particles: 1, showFps: true });
   commit();

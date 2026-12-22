@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { resetCall, serverAddress, type NetAuth } from "../game/net";
-import { knownServers, readServerLogin, rememberServer, saveServerLogin } from "../game/session";
+import { knownServers, DEFAULT_SERVER, readServerLogin, rememberServer, saveServerLogin } from "../game/session";
 
 export type ChatLine = { id: number; name: string; text: string };
 
@@ -24,7 +24,7 @@ export function MultiplayerDialog({
       return fallback;
     }
   };
-  const [url, setUrl] = useState(() => readServerLogin()?.url || read("orerush-server", "ws://localhost:8080"));
+  const [url, setUrl] = useState(() => readServerLogin()?.url || read("orerush-server", DEFAULT_SERVER || "ws://localhost:8080"));
   const [mode, setMode] = useState<"login" | "register" | "forgot" | "recover">(() => (read("orerush-has-account", "") ? "login" : "register"));
   const [nick, setNick] = useState(() => readServerLogin()?.name || read("orerush-account", defaultName || ""));
   const [password, setPassword] = useState(() => readServerLogin()?.password || defaultPassword);
