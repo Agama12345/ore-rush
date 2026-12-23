@@ -204,7 +204,7 @@ const PLAYER_RADIUS = 0.3;
 const PLAYER_HEIGHT = 1.8;
 const EYE_HEIGHT = 1.62;
 const GRAVITY = 28;
-const DAY_LENGTH = 320;
+const DAY_LENGTH = 1440; // one full day lasts 24 minutes
 const MAX_MOBS = 14;
 const MAX_HEALTH = 20;
 const MAX_TEMPERATURE = 20;
@@ -401,7 +401,7 @@ type Mob = {
 };
 
 type Arrow = { mesh: THREE.Mesh; vel: THREE.Vector3; life: number };
-type ItemDrop = { mesh: THREE.Mesh; id: number; count: number; age: number; baseY: number; vel?: THREE.Vector3 };
+type ItemDrop = { mesh: THREE.Object3D; id: number; count: number; age: number; baseY: number; vel?: THREE.Vector3 };
 type VoxelHit = { x: number; y: number; z: number; nx: number; ny: number; nz: number };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -3580,6 +3580,24 @@ export class VoxelGame {
     return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: this.atlasTexture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }));
   }
 
+  /** a door as a real thin slab (two stacked halves), used in the hand and for dropped items */
+  private makeDoorHeld(scale = 1) {
+    const group = new THREE.Group();
+    const half = (tile: number, y: number) => {
+      const g = new THREE.BoxGeometry(0.34, 0.34, 0.05);
+      const uv = g.getAttribute("uv") as THREE.BufferAttribute;
+      const [u0, v0, u1, v1] = tileUV(tile);
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+      uv.needsUpdate = true;
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: this.atlasTexture, alphaTest: 0.4 }));
+      m.position.y = y;
+      return m;
+    };
+    group.add(half(T.DOOR_BOTTOM, -0.17), half(T.DOOR_TOP, 0.17));
+    group.scale.setScalar(scale);
+    return group;
+  }
+
   private makeCampfireHeld() {
     type Quad = { corners: [number, number, number][]; uvs: [number, number][]; shade: number };
     const quads: Quad[] = [];
@@ -3712,8 +3730,11 @@ export class VoxelGame {
       this.handArm.visible = true;
     } else if (BLOCKS[slot.id]) {
       const plant = BLOCKS[slot.id].cross || slot.id === B.BED;
-      const cube = BLOCKS[slot.id].model && slot.id === B.CAMPFIRE ? this.makeCampfireHeld() : plant ? this.makePlantHeld(slot.id) : this.makeBlockCube(slot.id, 0.42);
-      if (plant) {
+      const cube = slot.id === B.DOOR ? this.makeDoorHeld(1) : BLOCKS[slot.id].model && slot.id === B.CAMPFIRE ? this.makeCampfireHeld() : plant ? this.makePlantHeld(slot.id) : this.makeBlockCube(slot.id, 0.42);
+      if (slot.id === B.DOOR) {
+        cube.position.set(0.08, 0.18, -0.5);
+        cube.rotation.set(0.1, 0.9, -0.08);
+      } else if (plant) {
         cube.position.set(0.05, 0.3, -0.5);
         cube.rotation.set(0.1, 0.45, -0.1);
       } else {
@@ -4942,7 +4963,9 @@ export class VoxelGame {
     // items are little extruded pictures, blocks are small cubes wearing the real block textures
     const mesh = slab
       ? new THREE.Mesh(slab, new THREE.MeshBasicMaterial({ vertexColors: true }))
-      : BLOCKS[id]
+      : id === B.DOOR
+        ? this.makeDoorHeld(0.8)
+        : BLOCKS[id]
         ? BLOCKS[id].cross || id === B.BED || id === B.CAMPFIRE
           ? this.makePlantHeld(id, 0.42) // torches, flowers, beds and campfires lie around as their own picture, not as a cube
           : this.makeBlockCube(id, 0.3)
@@ -4983,8 +5006,12 @@ export class VoxelGame {
   private removeItemDrop(index: number) {
     const drop = this.itemDrops[index];
     this.dropRoot.remove(drop.mesh);
-    (drop.mesh.material as THREE.Material).dispose();
-    if (drop.mesh.geometry !== this.dropGeo) drop.mesh.geometry.dispose();
+    drop.mesh.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      (m.material as THREE.Material).dispose();
+      if (m.geometry !== this.dropGeo) m.geometry.dispose();
+    });
     this.itemDrops.splice(index, 1);
   }
 

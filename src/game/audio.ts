@@ -1172,14 +1172,18 @@ export class SoundEngine {
 
   /** a wooden door: a short creak when it opens, a knock when it closes */
   door(open: boolean) {
+    // old hinge: a wobbling squeak over a wooden rattle, then a thump on the frame when it shuts
     if (open) {
-      this.tone(190, 0.22, { type: "sawtooth", vol: 0.05, slide: 150 });
-      this.tone(380, 0.16, { type: "triangle", vol: 0.03, slide: 300, delay: 0.03 });
-      this.noise(0.08, 0.09, 1200, "bandpass", 0.12, 1.2);
+      this.tone(260, 0.38, { type: "sawtooth", vol: 0.06, slide: 420 });
+      this.tone(520, 0.3, { type: "square", vol: 0.018, slide: 760, delay: 0.04 });
+      this.tone(150, 0.2, { type: "triangle", vol: 0.1, slide: 110 });
+      this.noise(0.25, 0.12, 900, "bandpass", 0.02, 1.4);
+      this.noise(0.05, 0.14, 1800, "bandpass", 0.3, 1.2);
     } else {
-      this.tone(120, 0.1, { type: "sine", vol: 0.22, slide: 62 });
-      this.noise(0.05, 0.2, 900, "lowpass");
-      this.noise(0.03, 0.08, 2600, "bandpass", 0.02, 1.5);
+      this.tone(330, 0.2, { type: "sawtooth", vol: 0.04, slide: 200 });
+      this.tone(95, 0.16, { type: "sine", vol: 0.3, slide: 50, delay: 0.14 });
+      this.noise(0.08, 0.28, 700, "lowpass", 0.14);
+      this.noise(0.04, 0.1, 2400, "bandpass", 0.15, 1.6);
     }
   }
 
