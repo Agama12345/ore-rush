@@ -55,6 +55,7 @@ let cloudDirty = false;
 /* the cloud copy is only ever overwritten after it was read successfully, otherwise a failed read (GitHub hiccup, cold start)
    would let the empty state replace every account */
 let cloudReady = !cloudOn;
+let cloudError = "";
 const gistFetch = (url, options = {}) =>
   fetch(url, { ...options, headers: { Authorization: `Bearer ${GIST_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "ore-rush-server", ...(options.headers || {}) } });
 
@@ -84,8 +85,10 @@ async function loadCloud() {
     }
     console.log(`cloud backup loaded: ${Object.keys(accounts.users).length} accounts, ${editCount} changes`);
     cloudReady = true;
+    cloudError = "";
     return true;
   } catch (error) {
+    cloudError = error.message;
     console.log("could not load the cloud backup:", error.message);
     return false;
   }
@@ -222,7 +225,7 @@ function tooManyFailures(ip) {
 const noteFailure = (ip) => failures.set(ip, [...(failures.get(ip) || []), Date.now()]);
 
 async function authenticate(m, ip) {
-  if (!cloudReady) return { error: "Serwer wczytuje zapisane konta. Spróbuj za kilkanaście sekund." };
+  if (!cloudReady) return { error: cloudError ? `Serwer nie może wczytać kopii kont (${cloudError}). Właściciel musi sprawdzić GITHUB_TOKEN i GIST_ID w Render.` : "Serwer wczytuje zapisane konta. Spróbuj za kilkanaście sekund." };
   const name = String(m.name || "").trim();
   const password = String(m.password || "");
   if (!NAME_RE.test(name)) return { error: "Nazwa: 3–16 znaków (litery, cyfry, _ lub -)." };
@@ -402,7 +405,7 @@ async function start() {
   }
   // a plain HTTP page next to the WebSocket: hosts like Render wake up on it, and the game can read how many are playing
   const httpServer = http.createServer((req, res) => {
-    const body = JSON.stringify({ name: "Ore Rush", online: players.size, max: MAX_PLAYERS, accounts: Object.keys(accounts.users).length, uptime: Math.round(process.uptime()), ready: cloudReady || !cloudOn });
+    const body = JSON.stringify({ name: "Ore Rush", online: players.size, max: MAX_PLAYERS, accounts: Object.keys(accounts.users).length, uptime: Math.round(process.uptime()), ready: cloudReady || !cloudOn, cloudError });
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
     res.end(req.method === "HEAD" ? undefined : body);
   });
