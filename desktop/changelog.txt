@@ -22,3 +22,4 @@ Klucz odzyskiwania konta (reset hasła bez e-maila)
 Multiplayer: Zapomniałem hasła i Odzyskaj konto (kod z e-maila)
 Skiny i pancerz graczy, ekwipunek z postacią
 Nowa muzyka (6 stylów: spokojna, przygoda, ciepła, noc, zima, jaskinia), szum deszczu, drzwi, domyślny adres serwera.
+Domyślny adres serwera jest już ustawiony.

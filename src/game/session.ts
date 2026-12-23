@@ -128,4 +128,4 @@ export function rememberServer(url: string) {
 }
 
 /** Address the Multiplayer screen starts with. Fill in the hosted server (e.g. "wss://name.onrender.com"). */
-export const DEFAULT_SERVER = "";
+export const DEFAULT_SERVER = "wss://ore-rush.onrender.com";
