@@ -4,7 +4,7 @@ import Inventory from "./components/Inventory";
 import SkinEditor from "./components/SkinEditor";
 import StartScreen from "./components/StartScreen";
 import { BootScreen } from "./components/Boot";
-import { clearLogin, isFresh, readSaved, readServerLogin } from "./game/session";
+import { DEFAULT_SERVER, clearLogin, isFresh, readSaved, readServerLogin, saveServerLogin } from "./game/session";
 import { LoginGate } from "./components/LoginGate";
 import { serverAddress } from "./game/net";
 import { ChatOverlay, MultiplayerDialog, type ChatLine } from "./components/Multiplayer";
@@ -366,15 +366,32 @@ export default function App() {
   const openMultiplayer = useCallback(() => {
     setGateError("");
     const last = readServerLogin();
-    if (!last) return setShowMulti(true);
+    /* already signed in at launch: the same name and password open the server account, created on the first visit */
+    const url = serverAddress(last?.url || DEFAULT_SERVER || "");
+    const name = profile?.name ?? last?.name ?? "";
+    const password = profile?.password ?? last?.password ?? "";
+    if (!name || !password || !(last?.url || DEFAULT_SERVER)) return setShowMulti(true);
     setAutoJoin(true);
-    connectServer(serverAddress(last.url), { mode: "login", name: last.name, password: last.password, email: "" })
+    connectServer(url, { mode: "login", name, password, email: "" })
+      .catch((first) => {
+        if (!/Zła nazwa lub hasło/.test(first instanceof Error ? first.message : "")) throw first;
+        return connectServer(url, { mode: "register", name, password, email: "" }).catch((second) => {
+          if (/zajęta/.test(second instanceof Error ? second.message : "")) throw first;
+          throw second;
+        });
+      })
+      .then(() => {
+        try {
+          localStorage.setItem("orerush-has-account", "1");
+        } catch {}
+        saveServerLogin(last?.url || DEFAULT_SERVER, name, password);
+      })
       .catch((e) => {
         setGateError(e instanceof Error ? e.message : "Nie udało się połączyć.");
         setShowMulti(true);
       })
       .finally(() => setAutoJoin(false));
-  }, [connectServer]);
+  }, [connectServer, profile]);
 
   useEffect(() => {
     if (screen === "menu") gameRef.current?.leaveServer();

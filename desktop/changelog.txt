@@ -24,3 +24,4 @@ Skiny i pancerz graczy, ekwipunek z postacią
 Nowa muzyka (6 stylów: spokojna, przygoda, ciepła, noc, zima, jaskinia), szum deszczu, drzwi, domyślny adres serwera.
 Domyślny adres serwera jest już ustawiony.
 Drzwi: model 3D w ręce i na ziemi, wyraźniejszy dźwięk otwierania i zamykania; doba trwa 24 minuty.
+Multiplayer: wejście bez ponownego logowania, konto na serwerze zakłada się samo.
